@@ -40,7 +40,9 @@ export function TransactionModal({ id, onClose }: { id: string; onClose: () => v
         ['Destination Type', TYPE[t.kind] ?? t.kind],
         ['Timestamp', stamp(t.createdAt)],
         ['Settlement Reference', `Ref: ${t.reference}`],
+        ...(t.transfer ? ([['Transfer Reference', t.transfer.reference]] as [string, string][]) : []),
         ...(t.beneficiary ? ([['Bank Account', `${t.beneficiary.bankName} •••• ${t.beneficiary.accountLast4}`]] as [string, string][]) : []),
+        ...(t.status === 'PENDING' || t.status === 'RETRYING' ? ([['Status note', 'Waiting for the bank to confirm. This is not a failure; we keep checking.']] as [string, string][]) : []),
         ...(t.transfer?.failureReason ? ([['Why it failed', t.transfer.failureReason]] as [string, string][]) : []),
         ...(t.memo ? ([['Note', t.memo]] as [string, string][]) : []),
       ]
@@ -94,9 +96,13 @@ export function TransactionModal({ id, onClose }: { id: string; onClose: () => v
           )}
         </div>
         <div className="flex justify-end border-t border-[#e4e4e4] px-[24px] py-[20px]">
-          <a href={`/api/transactions/${id}/receipt.pdf`} className="flex min-h-[44px] items-center gap-[8px] px-[16px] text-[16px] text-[#101828]">
-            <Image src="/figma/export-16.svg" alt="" width={18} height={18} className="invert" /> Export
-          </a>
+          {t?.status === 'SUCCESS' ? (
+            <a href={`/api/transactions/${id}/receipt.pdf`} className="flex min-h-[44px] items-center gap-[8px] px-[16px] text-[16px] text-[#101828]">
+              <Image src="/figma/export-16.svg" alt="" width={18} height={18} className="invert" /> Download receipt
+            </a>
+          ) : (
+            <p className="px-[16px] py-[10px] text-[13px] text-[#667085]">{t ? 'A receipt is available once the transaction succeeds.' : ''}</p>
+          )}
         </div>
       </div>
     </div>

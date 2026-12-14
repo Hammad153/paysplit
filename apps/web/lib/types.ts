@@ -98,6 +98,9 @@ export interface Run {
   createdAt: string;
   completedAt: string | null;
   userName?: string;
+  toWalletsKobo?: number;
+  toBeneficiariesKobo?: number;
+  remainingKobo?: number;
 }
 
 export interface RunItem {
@@ -107,7 +110,7 @@ export interface RunItem {
   amountKobo: number;
   status: ItemStatus;
   reason: string | null;
-  ruleSnapshot: { name: string; method: RuleMethod; value: number; priority: number };
+  ruleSnapshot: { name: string; method: RuleMethod; value: number; priority: number; availableAtTurnKobo?: number };
   transfer: { status?: string; reference?: string; failureReason?: string | null } | null;
 }
 

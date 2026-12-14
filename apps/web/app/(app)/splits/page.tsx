@@ -99,6 +99,11 @@ export default function Splits() {
                     <p className="text-xs text-muted">
                       {formatDate(r.createdAt, true)} · {r.trigger === 'AUTO' ? 'Automatic' : 'Run manually'}
                     </p>
+                    {r.toWalletsKobo !== undefined && (
+                      <p className="mt-1 text-xs text-muted">
+                        Wallets <Money kobo={r.toWalletsKobo} /> · Beneficiaries <Money kobo={r.toBeneficiariesKobo ?? 0} /> · Left in salary account <Money kobo={r.remainingKobo ?? 0} />
+                      </p>
+                    )}
                   </div>
                   <Badge status={r.status} />
                   <ChevronRight className="size-4 text-muted" />

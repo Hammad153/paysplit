@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { formatDate, formatNaira, nextSalaryDate, salaryCycle } from '@paysplit/contracts';
 import PDFDocument from 'pdfkit';
 import { Brackets, IsNull } from 'typeorm';
-import { notFound } from '../../common/errors';
+import { AppError, notFound } from '../../common/errors';
 import { allocate } from '../splits/allocate';
 import { summariseStatement, type KindStatusSum } from './statement-totals';
 import { likeEscape, paginate } from '../../common/pagination';
@@ -220,6 +220,7 @@ export class ActivityService {
 
   async receiptPdf(user: User, id: string) {
     const t = await this.get(user.id, id);
+    if (t.status !== 'SUCCESS') throw new AppError('RECEIPT_UNAVAILABLE', 'A receipt is only available for successful transactions.', 409);
     return this.pdf((doc) => {
       doc.fontSize(14).fillColor('#0f172a').text('Transaction receipt');
       doc.moveDown();

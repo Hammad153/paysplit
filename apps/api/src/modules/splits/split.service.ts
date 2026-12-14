@@ -204,8 +204,12 @@ export class SplitService implements OnModuleInit {
       let skipped = 0;
       const transfersToSend: string[] = [];
 
+      // What was left when each rule's turn came, so a skipped rule can say exactly why.
+      let leftAtTurn = Math.min(payment.amountKobo, available);
       for (const [position, a] of allocations.entries()) {
-        const snapshot = { name: a.rule.name, method: a.rule.method, value: a.rule.value, priority: a.rule.priority };
+        const availableAtTurnKobo = leftAtTurn;
+        if (a.status === 'ALLOCATE') leftAtTurn -= a.amountKobo;
+        const snapshot = { name: a.rule.name, method: a.rule.method, value: a.rule.value, priority: a.rule.priority, availableAtTurnKobo };
         const base = { runId: run.id, ruleId: a.rule.id, ruleSnapshot: snapshot, destinationType: a.rule.destinationType, destinationId: a.rule.destinationId, amountKobo: a.amountKobo, position };
         const wallet = a.rule.destinationType === 'WALLET' ? wallets.get(a.rule.destinationId) : undefined;
         const ben = a.rule.destinationType === 'BENEFICIARY' ? bens.get(a.rule.destinationId) : undefined;
@@ -214,7 +218,7 @@ export class SplitService implements OnModuleInit {
 
         if (a.status === 'SKIPPED_INSUFFICIENT_FUNDS') {
           skipped++;
-          await items.insert({ ...base, destinationName, status: 'SKIPPED_INSUFFICIENT_FUNDS', reason: 'Skipped — insufficient funds' });
+          await items.insert({ ...base, destinationName, status: 'SKIPPED_INSUFFICIENT_FUNDS', reason: `Skipped, insufficient funds: needs ${formatNaira(a.amountKobo)} but only ${formatNaira(availableAtTurnKobo)} was left` });
           continue;
         }
         if (!wallet && !ben) {
@@ -332,7 +336,23 @@ export class SplitService implements OnModuleInit {
   }
 
   async listRuns(userId: string, page: number, pageSize: number) {
-    const [items, total] = await this.tx.manager.getRepository(SplitRun).findAndCount({ where: { userId }, order: { createdAt: 'DESC' }, skip: (page - 1) * pageSize, take: pageSize });
+    const [runs, total] = await this.tx.manager.getRepository(SplitRun).findAndCount({ where: { userId }, order: { createdAt: 'DESC' }, skip: (page - 1) * pageSize, take: pageSize });
+    const sums: Array<{ run_id: string; wallets: string; beneficiaries: string }> = runs.length
+      ? await this.tx.manager.query(
+          `SELECT run_id,
+                  COALESCE(SUM(amount_kobo) FILTER (WHERE destination_type = 'WALLET' AND status = 'SUCCESS'), 0)::bigint AS wallets,
+                  COALESCE(SUM(amount_kobo) FILTER (WHERE destination_type = 'BENEFICIARY' AND status NOT IN ('SKIPPED_INSUFFICIENT_FUNDS','FAILED')), 0)::bigint AS beneficiaries
+             FROM split_run_items WHERE run_id = ANY($1) GROUP BY run_id`,
+          [runs.map((r) => r.id)],
+        )
+      : [];
+    const byRun = new Map(sums.map((r) => [r.run_id, r]));
+    const items = runs.map((r) => ({
+      ...r,
+      toWalletsKobo: Number(byRun.get(r.id)?.wallets ?? 0),
+      toBeneficiariesKobo: Number(byRun.get(r.id)?.beneficiaries ?? 0),
+      remainingKobo: Math.max(0, r.baseKobo - r.allocatedKobo),
+    }));
     return { items, total, page, pageSize, totalPages: Math.max(1, Math.ceil(total / pageSize)) };
   }
 

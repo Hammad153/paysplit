@@ -53,7 +53,12 @@ export default function RunDetail({ params }: { params: Promise<{ id: string }> 
                   {i.transfer?.failureReason ? ` · ${i.transfer.failureReason}` : i.reason ? ` · ${i.reason}` : ''}
                 </p>
               </div>
-              {i.amountKobo > 0 && <Money kobo={i.amountKobo} className="ml-11 font-semibold sm:ml-0" />}
+              {i.amountKobo > 0 && (
+                <span className="ml-11 text-right sm:ml-0">
+                  <span className="block text-[11px] text-muted">{i.status === 'SKIPPED_INSUFFICIENT_FUNDS' ? 'Requested (not paid)' : 'Requested = paid'}</span>
+                  <Money kobo={i.amountKobo} className="font-semibold" />
+                </span>
+              )}
               <Badge status={i.status} />
             </li>
           ))}
