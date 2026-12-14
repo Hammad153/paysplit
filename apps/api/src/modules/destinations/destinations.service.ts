@@ -174,11 +174,15 @@ export class DestinationsService {
       user.id,
       idempotencyKey,
       `POST /wallets/${walletId}/withdraw ${amountKobo}`,
-      () => this.executeWalletWithdrawal(user, walletId, amountKobo),
+      () => this.executeWalletWithdrawal(user, walletId, amountKobo, idempotencyKey),
+      async () => {
+        const done = await this.txService.manager.getRepository(WalletWithdrawal).findOneBy({ userId: user.id, idempotencyKey });
+        return done ? { ok: true, transactionId: done.ledgerTransactionId } : null;
+      },
     );
   }
 
-  private executeWalletWithdrawal(user: User, walletId: string, amountKobo: number) {
+  private executeWalletWithdrawal(user: User, walletId: string, amountKobo: number, idempotencyKey: string) {
     return this.txService.run(async (manager) => {
       const wallet = await manager
         .getRepository(Wallet)
@@ -215,6 +219,7 @@ export class DestinationsService {
         walletId,
         amountKobo,
         ledgerTransactionId: ledgerTx.id,
+        idempotencyKey,
       });
       await this.auditService.log(
         {

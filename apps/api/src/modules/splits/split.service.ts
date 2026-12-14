@@ -162,8 +162,11 @@ export class SplitService implements OnModuleInit {
     return onceForKey(this.tx.manager, user.id, key, 'POST /splits/run-now', async () => {
       const payment = await this.nextUnsplit(this.tx.manager, user.id);
       if (!payment) throw new AppError('NOTHING_TO_SPLIT', 'There is no unsplit salary to run right now.', 409);
-      const run = await this.execute(payment.id, 'MANUAL');
+      const run = await this.execute(payment.id, 'MANUAL', key);
       return { runId: run.id, status: run.status };
+    }, async () => {
+      const done = await this.tx.manager.getRepository(SplitRun).findOneBy({ userId: user.id, idempotencyKey: key });
+      return done ? { runId: done.id, status: done.status } : null;
     });
   }
 
@@ -179,7 +182,7 @@ export class SplitService implements OnModuleInit {
    * Executes a split for one salary payment in a single transaction. The unique index on
    * split_runs.salary_payment_id guarantees one run per payment even under concurrent triggers.
    */
-  async execute(paymentId: string, trigger: 'AUTO' | 'MANUAL'): Promise<SplitRun> {
+  async execute(paymentId: string, trigger: 'AUTO' | 'MANUAL', idempotencyKey: string | null = null): Promise<SplitRun> {
     return this.tx.run(async (m, after) => {
       const payment = await m.getRepository(SalaryPayment).findOneByOrFail({ id: paymentId });
       const userId = payment.userId;
@@ -194,7 +197,7 @@ export class SplitService implements OnModuleInit {
       const { allocations } = allocate(payment.amountKobo, available, rules);
 
       const run = await m.getRepository(SplitRun).save(
-        m.getRepository(SplitRun).create({ userId, salaryPaymentId: paymentId, trigger, baseKobo: payment.amountKobo, availableKobo: available, allocatedKobo: 0, status: 'PENDING' }),
+        m.getRepository(SplitRun).create({ userId, salaryPaymentId: paymentId, trigger, baseKobo: payment.amountKobo, availableKobo: available, allocatedKobo: 0, status: 'PENDING', idempotencyKey }),
       );
       const sentToday = await this.sentToday(m, userId);
       let allocated = 0;

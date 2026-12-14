@@ -124,6 +124,7 @@ export class SalaryPayment extends BaseEntity {
 }
 
 @Entity('split_runs')
+@Index('UQ_split_runs_idem', ['userId', 'idempotencyKey'], { unique: true, where: '"idempotency_key" IS NOT NULL' })
 export class SplitRun extends BaseEntity {
   @Index() @Column({ name: 'user_id', type: 'uuid' }) userId: string;
   @Index({ unique: true }) @Column({ name: 'salary_payment_id', type: 'uuid' }) salaryPaymentId: string;
@@ -133,6 +134,8 @@ export class SplitRun extends BaseEntity {
   @kobo('allocated_kobo') allocatedKobo: number;
   @Column({ type: 'varchar', length: 25 }) status: RunStatus;
   @Column({ name: 'completed_at', type: 'timestamptz', nullable: true }) completedAt: Date | null;
+  /** The Idempotency-Key of the manual request that created this run, if any. */
+  @Column({ name: 'idempotency_key', type: 'varchar', length: 100, nullable: true }) idempotencyKey: string | null;
 }
 
 @Entity('split_run_items')
@@ -177,9 +180,11 @@ export class ProviderEvent extends BaseEntity {
 }
 
 @Entity('wallet_withdrawals')
+@Index('UQ_wallet_withdrawals_idem', ['userId', 'idempotencyKey'], { unique: true, where: '"idempotency_key" IS NOT NULL' })
 export class WalletWithdrawal extends BaseEntity {
   @Index() @Column({ name: 'user_id', type: 'uuid' }) userId: string;
   @Column({ name: 'wallet_id', type: 'uuid' }) walletId: string;
   @kobo('amount_kobo') amountKobo: number;
   @Column({ name: 'ledger_transaction_id', type: 'uuid' }) ledgerTransactionId: string;
+  @Column({ name: 'idempotency_key', type: 'varchar', length: 100, nullable: true }) idempotencyKey: string | null;
 }

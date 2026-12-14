@@ -5,12 +5,14 @@ import { InitialSchema1765280000000 } from './migrations/1765280000000-initial-s
 import { SetupChecklistFields1765390000000 } from './migrations/1765390000000-setup-checklist-fields';
 import { UserAvatar1765480000000 } from './migrations/1765480000000-user-avatar';
 import { SupportAndIdFingerprint1765570000000 } from './migrations/1765570000000-support-and-id-fingerprint';
+import { IdempotencyRecovery1765650000000 } from './migrations/1765650000000-idempotency-recovery';
 
 export const MIGRATIONS = [
   InitialSchema1765280000000,
   SetupChecklistFields1765390000000,
   UserAvatar1765480000000,
   SupportAndIdFingerprint1765570000000,
+  IdempotencyRecovery1765650000000,
 ];
 
 const DEFAULT_LOCAL_DB_URL = 'postgres://paysplit:paysplit@localhost:55440/paysplit';
