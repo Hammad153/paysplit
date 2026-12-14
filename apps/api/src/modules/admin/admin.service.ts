@@ -63,7 +63,7 @@ export class AdminService {
              (SELECT count(*) FROM users WHERE id = ANY($1) AND kyc_status='APPROVED')::int AS verified,
              (SELECT count(*) FROM users WHERE id = ANY($1) AND kyc_status IN ('PENDING_REVIEW','ACTION_REQUIRED'))::int AS kyc_attention,
              (SELECT count(*) FROM split_rules WHERE user_id = ANY($1) AND status='ACTIVE' AND deleted_at IS NULL)::int AS active_rules,
-             (SELECT COALESCE(sum(amount_kobo),0) FROM salary_payments WHERE user_id = ANY($1))::bigint AS salary_kobo,
+             (SELECT COALESCE(sum(amount_kobo),0) FROM salary_payments WHERE user_id = ANY($1) AND source = 'PROVIDER')::bigint AS salary_kobo,
              (SELECT count(*) FROM split_runs WHERE user_id = ANY($1))::int AS runs,
              (SELECT count(*) FROM split_runs WHERE user_id = ANY($1) AND status IN ('FAILED','PARTIALLY_COMPLETED'))::int AS runs_attention,
              (SELECT count(*) FROM transfers WHERE user_id = ANY($1) AND status IN ('PENDING','PROCESSING','UNCONFIRMED'))::int AS transfers_open,

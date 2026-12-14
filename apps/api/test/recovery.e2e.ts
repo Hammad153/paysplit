@@ -126,3 +126,21 @@ describe('payout retries never create a second payout', () => {
     expect((await h.ds.getRepository(Transfer).findOneByOrFail({ id: transfer.id })).status).toBe('SUCCESS');
   });
 });
+
+describe('simulated pay-ins are never presented as provider money', () => {
+  it('admin test pay-ins are labelled ADMIN_TEST, and excluded from confirmed salary totals', async () => {
+    const { User } = await import('../src/entities');
+    const { AdminService } = await import('../src/modules/admin/admin.service');
+    const admin = await h.ds.getRepository(User).save(h.ds.getRepository(User).create({ email: `admin-${Date.now()}@example.test`, passwordHash: null, firstName: 'A', lastName: 'D', emailVerifiedAt: new Date(), role: 'ADMIN', kycStatus: 'APPROVED' }));
+    const u = await createUser(h);
+    const svc = h.app.get(AdminService);
+    const before = (await svc.stats(admin)).salaryReceivedKobo;
+
+    expect((await postWebhook(h, chargeSuccess(u.customerCode, 40_000))).status).toBe(200);
+    await svc.testPayIn(admin, { userId: u.user.id, amountKobo: 900_000 }, 'staging', null, false);
+
+    const rows = await h.ds.getRepository(SalaryPayment).find({ where: { userId: u.user.id }, order: { createdAt: 'ASC' } });
+    expect(rows.map((r) => [r.source, r.amountKobo])).toEqual([['PROVIDER', 40_000], ['ADMIN_TEST', 900_000]]);
+    expect((await svc.stats(admin)).salaryReceivedKobo - before).toBe(40_000);
+  });
+});

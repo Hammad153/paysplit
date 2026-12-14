@@ -28,8 +28,12 @@ const envSchema = z
     DOJAH_APP_ID: z.string().optional(),
     DOJAH_SECRET_KEY: z.string().optional(),
     DOJAH_BASE_URL: z.string().url().default('https://sandbox.dojah.io'),
-    MAIL_PROVIDER: z.enum(['resend', 'log']).default('resend'),
+    MAIL_PROVIDER: z.enum(['resend', 'smtp', 'log']).default('resend'),
     RESEND_API_KEY: z.string().optional(),
+    SMTP_HOST: z.string().optional(),
+    SMTP_PORT: z.coerce.number().int().default(465),
+    SMTP_USER: z.string().optional(),
+    SMTP_PASS: z.string().optional(),
     MAIL_FROM: z.string().default('PaySplit <onboarding@resend.dev>'),
     SENTRY_DSN: z.string().optional(),
     RUN_JOBS: z
@@ -49,11 +53,26 @@ const envSchema = z
     if (config.MAIL_PROVIDER === 'resend' && !config.RESEND_API_KEY) {
       ctx.addIssue({ code: 'custom', path: ['RESEND_API_KEY'], message: 'required when MAIL_PROVIDER=resend' });
     }
-    if (config.APP_ENV === 'production') {
-      const usesNoop = config.PAYMENT_PROVIDER === 'noop' || config.KYC_PROVIDER === 'noop' || config.MAIL_PROVIDER === 'log';
-      if (usesNoop) {
-        ctx.addIssue({ code: 'custom', path: ['APP_ENV'], message: 'production refuses noop/log providers' });
-      }
+    if (config.MAIL_PROVIDER === 'smtp') {
+      for (const key of ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS'] as const)
+        if (!config[key]) ctx.addIssue({ code: 'custom', path: [key], message: `${key} is required when MAIL_PROVIDER=smtp` });
+    }
+
+    // PaySplit only ever runs against provider sandboxes: no configuration may move real money.
+    const deployed = config.APP_ENV === 'staging' || config.APP_ENV === 'production';
+    const paystackKey = config.PAYSTACK_SECRET_KEY;
+    if (config.PAYMENT_PROVIDER === 'paystack' && paystackKey) {
+      if (/^sk_live_/.test(paystackKey))
+        ctx.addIssue({ code: 'custom', path: ['PAYSTACK_SECRET_KEY'], message: 'live keys are refused: PaySplit runs on the Paystack sandbox only (use an sk_test_ key)' });
+      else if (deployed && !paystackKey.startsWith('sk_test_'))
+        ctx.addIssue({ code: 'custom', path: ['PAYSTACK_SECRET_KEY'], message: 'deployed environments require a Paystack test key (sk_test_...)' });
+    }
+    if (config.KYC_PROVIDER === 'dojah' && new URL(config.DOJAH_BASE_URL).hostname !== 'sandbox.dojah.io')
+      ctx.addIssue({ code: 'custom', path: ['DOJAH_BASE_URL'], message: 'only the Dojah sandbox (sandbox.dojah.io) is allowed' });
+    if (deployed) {
+      if (config.PAYMENT_PROVIDER === 'noop') ctx.addIssue({ code: 'custom', path: ['PAYMENT_PROVIDER'], message: 'the noop payment adapter is not allowed in deployed environments' });
+      if (config.KYC_PROVIDER === 'noop') ctx.addIssue({ code: 'custom', path: ['KYC_PROVIDER'], message: 'the noop KYC adapter is not allowed in deployed environments' });
+      if (config.MAIL_PROVIDER === 'log') ctx.addIssue({ code: 'custom', path: ['MAIL_PROVIDER'], message: 'the log mail adapter is not allowed in deployed environments (use smtp or resend)' });
     }
   });
 

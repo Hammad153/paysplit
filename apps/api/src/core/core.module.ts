@@ -1,7 +1,7 @@
 import { Global, Module } from '@nestjs/common';
 import { ENV, Env, loadEnv } from '../config/env';
 import { DojahVerificationProvider, NoopVerificationProvider } from '../providers/dojah.provider';
-import { LogMailProvider, ResendMailProvider } from '../providers/mail.provider';
+import { LogMailProvider, ResendMailProvider, SmtpMailProvider } from '../providers/mail.provider';
 import { NoopPaymentProvider } from '../providers/noop-payment.provider';
 import { PaystackPaymentProvider } from '../providers/paystack.provider';
 import {
@@ -35,7 +35,11 @@ import { TxService } from './tx.service';
     {
       provide: MAIL_PROVIDER,
       inject: [ENV],
-      useFactory: (env: Env) => (env.MAIL_PROVIDER === 'resend' ? new ResendMailProvider(env.RESEND_API_KEY!, env.MAIL_FROM) : new LogMailProvider()),
+      useFactory: (env: Env) => {
+        if (env.MAIL_PROVIDER === 'resend') return new ResendMailProvider(env.RESEND_API_KEY!, env.MAIL_FROM);
+        if (env.MAIL_PROVIDER === 'smtp') return new SmtpMailProvider({ host: env.SMTP_HOST!, port: env.SMTP_PORT, user: env.SMTP_USER!, pass: env.SMTP_PASS! }, env.MAIL_FROM);
+        return new LogMailProvider();
+      },
     },
     TxService,
     JobsService,

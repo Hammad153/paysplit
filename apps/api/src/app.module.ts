@@ -17,7 +17,13 @@ import { OnboardingModule } from './modules/onboarding/onboarding.module';
 import { SplitsModule } from './modules/splits/splits.module';
 import { SupportModule } from './modules/support/support.module';
 
-const REDACT = ['req.headers.cookie', 'req.headers.authorization', 'req.headers["x-paystack-signature"]', 'res.headers["set-cookie"]'];
+const REDACT = [
+  'req.headers.cookie',
+  'req.headers.authorization',
+  'req.headers["x-paystack-signature"]',
+  'req.headers["x-paysplit-proxy-secret"]',
+  'res.headers["set-cookie"]',
+];
 
 @Module({})
 export class AppModule {
