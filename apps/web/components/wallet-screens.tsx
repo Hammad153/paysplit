@@ -569,11 +569,11 @@ export function WalletModal({ initial, onClose, onSaved }: { initial?: Wallet; o
   const router = useRouter();
   const f = useForm(walletSchema);
   const { mutate } = useSWR<Wallet[]>('/wallets', fetcher);
-  const [v, setV] = useState({ name: initial?.name ?? '', category: initial?.category ?? 'EMERGENCY', color: (initial?.color ?? 'GREEN') as WalletColor, target: initial?.targetKobo ? String(initial.targetKobo / 100) : '', noTarget: initial ? !initial.targetKobo : false });
+  const [v, setV] = useState({ name: initial?.name ?? '', category: initial?.category ?? 'EMERGENCY', color: (initial?.color ?? 'GREEN') as WalletColor, target: initial?.targetKobo ? String(initial.targetKobo / 100) : '', noTarget: initial ? !initial.targetKobo : false, description: initial?.description ?? '' });
 
   async function save(thenRule: boolean) {
     const targetKobo = v.noTarget || !v.target ? null : Math.round(Number(v.target.replace(/[,\s]/g, '')) * 100);
-    const w = await f.submit({ name: v.name, category: v.category, color: v.color, targetKobo: Number.isFinite(targetKobo) ? targetKobo : NaN, description: initial?.description ?? null }, (d) => api<Wallet>(initial ? `/wallets/${initial.id}` : '/wallets', { method: initial ? 'PATCH' : 'POST', body: d }));
+    const w = await f.submit({ name: v.name, category: v.category, color: v.color, targetKobo: targetKobo === null || Number.isFinite(targetKobo) ? targetKobo : NaN, description: v.description.trim() || null }, (d) => api<Wallet>(initial ? `/wallets/${initial.id}` : '/wallets', { method: initial ? 'PATCH' : 'POST', body: d }));
     if (w === undefined) return;
     toast('ok', initial ? 'Wallet updated' : 'Wallet created');
     mutate();
@@ -615,6 +615,13 @@ export function WalletModal({ initial, onClose, onSaved }: { initial?: Wallet; o
             <label className="mt-[12px] flex min-h-[24px] items-center gap-[8px] text-[14px] text-[#344054]">
               <input type="checkbox" className="size-[16px] rounded-[4px]" checked={v.noTarget} onChange={(e) => setV({ ...v, noTarget: e.target.checked })} /> No Targeted Amount
             </label>
+          </div>
+          <div className="md:col-span-2">
+            <label htmlFor="w-desc" className={label}>
+              Description (optional)
+            </label>
+            <input id="w-desc" className={field} maxLength={500} placeholder="e.g. Money set aside for next term" value={v.description} onChange={(e) => setV({ ...v, description: e.target.value })} />
+            <Err msg={f.fieldErrors.description} />
           </div>
           <div>
             <label htmlFor="w-color" className={label}>

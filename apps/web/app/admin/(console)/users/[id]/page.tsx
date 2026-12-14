@@ -1,5 +1,5 @@
 'use client';
-import { adminKycDecisionSchema, adminTestPayInSchema, formatDate, formatNaira, formatPercent } from '@paysplit/contracts';
+import { adminKycDecisionSchema, adminTestPayInSchema, formatDate, formatNaira, formatPercent, previewPlan } from '@paysplit/contracts';
 import Link from 'next/link';
 import { use, useState } from 'react';
 import useSWR from 'swr';
@@ -124,16 +124,20 @@ export default function AdminUser({ params }: { params: Promise<{ id: string }> 
       </div>
       <Card id="pay-in" className="scroll-mt-[80px]">
         <h2 className="font-semibold">Test salary pay-in</h2>
-        <p className="text-sm text-muted">Sends a labelled test payment through the same webhook pipeline as a real bank credit. Disabled in production.</p>
+        <p className="text-sm text-muted">Records a simulated credit (labelled ADMIN_TEST). It runs the same event processing and split logic as a provider credit, but no money moves through the payment provider and it is not counted as confirmed provider salary. Disabled in production and with live keys.</p>
         <form
           noValidate
           className="mt-4 grid gap-3 sm:grid-cols-3"
           onSubmit={async (e) => {
             e.preventDefault();
-            if (payIn.amountKobo && !(await confirm({ title: 'Send a test pay-in?', fields: [{ label: 'User', value: u.email }, { label: 'Amount', value: formatNaira(payIn.amountKobo) }], confirmLabel: 'Send test pay-in' }))) return;
+            const plan = payIn.amountKobo
+              ? previewPlan(payIn.amountKobo, d.rules.filter((r) => r.status === 'ACTIVE').map((r) => ({ id: r.id, name: r.name, method: r.method as 'FIXED' | 'PERCENT', value: r.value, priority: r.priority, createdAt: '1970-01-01T00:00:00Z' })))
+              : null;
+            const planned = new Map(plan?.lines.map((l) => [l.id, l]) ?? []);
+            if (payIn.amountKobo && !(await confirm({ title: 'Send a test pay-in?', body: 'Simulated credit: it does not move money through the payment provider.', fields: [{ label: 'User', value: u.email }, { label: 'Amount', value: formatNaira(payIn.amountKobo) }, ...d.rules.filter((r) => r.status === 'ACTIVE').map((r) => ({ label: `${r.priority}. ${r.name}`, value: planned.get(r.id) ? `${formatNaira(planned.get(r.id)!.requestedKobo)}: ${planned.get(r.id)!.status === 'ALLOCATE' ? 'will run' : 'will be skipped'}` : '-' })), { label: 'Stays in salary account', value: formatNaira(plan?.remainingKobo ?? payIn.amountKobo) }], confirmLabel: 'Send test pay-in' }))) return;
             const ok = await pf.submit({ userId: id, amountKobo: payIn.amountKobo, narration: payIn.narration || undefined }, (b) => api('/admin/test-pay-in', { method: 'POST', body: b }));
             if (ok !== undefined) {
-              toast('ok', 'Test pay-in received. The split runs within a few seconds.');
+              toast('ok', 'Simulated pay-in recorded. The split runs within a few seconds; see Split runs for the result.');
               setPayIn({ amountKobo: null, narration: '' });
               setTimeout(() => mutate(), 2500);
             }

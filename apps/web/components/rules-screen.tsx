@@ -15,7 +15,7 @@ import { useConfirm, useToast } from './feedback';
 
 /** Board Split Rules: web 6057:29667 + create 6170:42046; phone 6334:11769, details 6501:16077, create 6579:11908. */
 type R = Rule & { allocatedThisMonthKobo: number };
-type Filter = 'ALL' | 'ACTIVE' | 'PAUSED';
+type Filter = 'ALL' | 'ACTIVE' | 'PAUSED' | 'DRAFT';
 const naira = (k: number) => formatNaira(k).replace(/\.00$/, '');
 const TZ = 'Africa/Lagos';
 const method = (r: Pick<Rule, 'method' | 'value'>) => (r.method === 'FIXED' ? naira(r.value) : `${(r.value / 100).toLocaleString('en-NG', { maximumFractionDigits: 2 })}%`);
@@ -25,7 +25,7 @@ const created = (iso: string) => {
 };
 /** Segment colours in board order; repeat when there are more rules. */
 const SEG = ['#33a7f5', '#33f5f1', '#121212', '#0c466d', '#0f3795', '#33a7f5'];
-const byFilter = (r: Rule, f: Filter) => f === 'ALL' || (f === 'ACTIVE' ? r.status === 'ACTIVE' : r.status !== 'ACTIVE');
+const byFilter = (r: Rule, f: Filter) => f === 'ALL' || r.status === f;
 
 function useRules() {
   const rules = useSWR<R[]>('/rules', fetcher);
@@ -200,6 +200,7 @@ function Segment({ value, onChange, big }: { value: Filter; onChange: (f: Filter
           ['ALL', 'All'],
           ['ACTIVE', 'Active'],
           ['PAUSED', 'Paused'],
+          ['DRAFT', 'Draft'],
         ] as const
       ).map(([v, l]) => (
         <button key={v} role="tab" aria-selected={value === v} onClick={() => onChange(v)} className={clsx('rounded-[10px] px-[8px] text-[14px] text-black', value === v && 'bg-white')}>

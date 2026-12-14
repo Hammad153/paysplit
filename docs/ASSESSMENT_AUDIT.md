@@ -49,6 +49,46 @@ Coverage was not measured: no coverage tool is configured, so the 80% target is 
 | Responsive UI, accessibility | **Unverified**: no browser run in this audit | README claims 390/768/1280 testing |
 | Admin console | Partly verified (admin-ops e2e) | |
 
+## 3b. Official requirement matrix (PRD v1.2, FR-01 to FR-33)
+
+Source: the assessor's PRD, brief and scope documents (read from the shared Google Docs; the Figma file returned HTTP 403, so visual fidelity is **not** checked against it). The PRD sets no numeric test-coverage target; 80% in the earlier draft came from the author's own engineering rules. Statuses: **Done** (implemented and covered by an automated test), **Done, local only** (works against local adapters; live provider behaviour unverified), **Partial**, **Gap**. "Not re-verified" means the status rests on a code review, not on a test run in this session.
+
+| FR | Requirement (priority) | Status | Where / evidence | Remaining gap |
+|---|---|---|---|---|
+| 01 | Register with name, email, password, confirm; verify email by code (Must) | **Done** | `registerSchema`, `auth.service.register`, sign-up page; `auth-security.e2e` (3 new tests), contracts schema tests, Playwright `auth.spec` | Verification is by 6-digit code only (the PRD allows link or code) |
+| 02 | Dashboard access and onboarding continuation (Must) | Done, local only | `onboarding.controller`, onboarding panel, setup checklist | Not re-verified beyond Playwright smoke |
+| 03 | Profile and country (Must) | **Partial** | `me/profile`, profile schema | Country fixed to NG (PRD launches in Nigeria only); no international path |
+| 04 | Regional identity verification and liveness (Must) | Done, local only | `kyc.service`, `dojah.provider` (sandbox host enforced), kyc-hardening e2e | No BVN/NIN OTP step; no provider KYC webhook; live Dojah sandbox unverified |
+| 05 | Verification status display (Must) | Done | `KycStatus`, status panels | `REVERIFICATION_REQUIRED` is never produced by product code |
+| 06 | Enforce verification and eligibility (Must) | **Done** | `kyc-gate.ts`; e2e KYC gate tests | |
+| 07 | Dedicated salary collection account (Must) | Done, local only | `account.service`, Paystack DVA adapter; assignment race fixed (`event-recovery.e2e`) | Live Paystack DVA creation unverified (see `PAYMENT_PROVIDER_ASSESSMENT.md`) |
+| 08 | Expected salary date; awaited state (Must) | **Done** | `salaryCycle()` (contracts tests), dashboard chip, Split page "Next expected split" | |
+| 09 | Create and manage wallets, optional description and target (Must) | **Done** | `destinations.service`, wallet modal now has the description field; "Save" and "Create Rule" | Deleting a wallet with pending transactions is not specifically blocked (non-zero balance is) |
+| 10 | Wallet details and activity (Must) | Done, not re-verified | wallet detail screen, ledger panel scoped by wallet | |
+| 11 | Wallet to salary account (Should) | **Done** | `withdrawToSalary`, idempotency recovery tests | |
+| 12 | Add and manage beneficiaries (Must) | Done, local only | `resolve`, `createBeneficiary`; name resolution via provider | |
+| 13 | Beneficiary details, masked by default (Must) | **Done** | masked in every API response, audited reveal endpoint (`beneficiary-masking.e2e`) | Detail page links the rule but a dedicated "recent transfers" list is shown via the scoped ledger only |
+| 14 | Create a split rule (Must) | **Done** | `ruleSchema`, rules screen | |
+| 15 | Allocation and priority (Must) | **Done** | `allocate.ts`; shared `previewPlan` with a parity test against the server | |
+| 16 | Review and activate a rule (Must) | **Partial** | activation endpoint and setup-checklist review step | The standalone rules page activates without a separate review screen |
+| 17 | View and manage rules; All/Active/Paused/Draft (Must) | **Partial** | Draft filter added; edit, pause, resume, delete exist | No per-rule execution history page |
+| 18 | Automatic and manual splits (Must) | **Done** | `split.service`; `money-safety.e2e`, `queue.e2e` (real worker) | |
+| 19 | Insufficient funds and remainder (Must) | **Done** | skipped rules store the amount left at their turn and say why (`statements.e2e`) | |
+| 20 | Split execution history and details (Must) | **Done** | history shows wallets, beneficiaries and remainder per run; run detail shows requested/priority/status/reason | Related receipts are reached through the transaction list, not from the run page |
+| 21 | Dashboard (Must) | **Partial** | balances, wallets, plan partition, expected date with awaited state, recent activity, copyable account | No "salary received over a period" or "total successfully allocated" tiles |
+| 22 | Transaction history, filters, search, statements CSV/PDF (Must) | **Done** | status and date filters, search, kind tabs, CSV and PDF with totals (`statements.e2e`) | Wallet/beneficiary filter exists in the API and on scoped pages, not on the central filter bar |
+| 23 | Transaction details, receipts, statement totals (Must) | **Done** | receipts for successful transactions only, totals reconciled in SQL, transfer reference shown, pending states not shown as failures | No provider-side reference beyond our transfer reference |
+| 24 | Notification preferences (Must) | **Partial** | one email on/off switch; mandatory kinds always sent (`notifications.service`) | No per-category preferences; no push/SMS |
+| 25 | Profile, salary account and settings (Must) | **Partial** | settings screen, sessions, password change | Phone and payday changes do not require re-authentication; no account closure |
+| 26 | Protect data, enforce access (Must) | **Done** | ownership checks (Playwright cross-user test, `money-safety.e2e`), masked numbers, encrypted ID numbers | |
+| 27 | Double-entry ledger (Must) | **Done** | `ledger.service`; range and balance tests (`ledger.service.spec`) | |
+| 28 | No duplicate execution; failed transfers handled (Must) | **Done** | event dedup and sweep, idempotency recovery, transfer reconciliation | Real provider behaviour unverified |
+| 29 | Admin authentication (Must) | Done, not re-verified | admin sign-in, role guard (`admin-ops.e2e`) | No MFA (bonus) |
+| 30 | Platform users and details (Must) | **Partial** | users list and detail | Dashboard shows "pending verification", not an unverified count; no admin audit-log viewer |
+| 31 | Salary transactions and destination configuration (Must) | **Partial** | payments list, user detail with rules and masked destinations | Payments list lacks date/status filters |
+| 32 | Admin pay-in and run inspection (Must) | **Partial** | verified users only, rules reviewed with a plan preview before sending, runs list | The pay-in is a **simulated** `ADMIN_TEST` credit through our event pipeline, not a call to the payment provider. The PRD wants it "through the payment provider". With Paystack this needs the dashboard/demo-bank funding path, which is unverified |
+| 33 | Admin profile and settings (Must) | Done, not re-verified | admin settings page | |
+
 ## 4. Defects found
 
 ### Fixed on this branch (each with a failing test first)
