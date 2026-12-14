@@ -67,3 +67,26 @@ describe('previewRule', () => {
     expect(previewRule(500_000, [], { method: 'FIXED', value: 0, priority: 1 }).status).toBe('INCOMPLETE');
   });
 });
+
+import { previewPlan } from './rule-preview';
+
+describe('previewPlan', () => {
+  const r = (id: string, method: 'FIXED' | 'PERCENT', value: number, priority: number) => ({ id, method, value, priority, createdAt: '2026-01-01T00:00:00Z' });
+
+  it('allocates in priority order and skips a rule that no longer fits, whole', () => {
+    const p = previewPlan(100_000, [r('b', 'FIXED', 70_000, 2), r('a', 'FIXED', 50_000, 1), r('c', 'FIXED', 20_000, 3)]);
+    expect(p.lines.map((l) => [l.id, l.status])).toEqual([['a', 'ALLOCATE'], ['b', 'SKIPPED_INSUFFICIENT_FUNDS'], ['c', 'ALLOCATE']]);
+    expect(p.totalAllocatedKobo).toBe(70_000);
+    expect(p.remainingKobo).toBe(30_000);
+  });
+
+  it('computes percentages from the original salary, floored', () => {
+    const p = previewPlan(100_001, [r('a', 'PERCENT', 3333, 1), r('b', 'PERCENT', 3333, 2)]);
+    expect(p.lines.map((l) => l.requestedKobo)).toEqual([33_330, 33_330]);
+  });
+
+  it('flags percentage rules that add up to more than 100%', () => {
+    expect(previewPlan(100_000, [r('a', 'PERCENT', 6000, 1), r('b', 'PERCENT', 5000, 2)]).overAllocatedPercent).toBe(true);
+    expect(previewPlan(100_000, [r('a', 'PERCENT', 5000, 1), r('b', 'PERCENT', 5000, 2)]).overAllocatedPercent).toBe(false);
+  });
+});

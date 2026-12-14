@@ -69,3 +69,22 @@ describe('allocate: never spends more than is available', () => {
     expect(allocations[0]!.status).toBe('SKIPPED_INSUFFICIENT_FUNDS');
   });
 });
+
+import { previewPlan } from '@paysplit/contracts';
+
+describe('frontend plan preview matches the server allocator', () => {
+  it('agrees on every line for a mix of rules, ties and skips', () => {
+    const base = new Date('2026-01-01T00:00:00Z');
+    const specs = [
+      { id: 'a', method: 'PERCENT' as const, value: 3333, priority: 2 },
+      { id: 'b', method: 'FIXED' as const, value: 41_000, priority: 1 },
+      { id: 'c', method: 'FIXED' as const, value: 90_000, priority: 3 },
+      { id: 'd', method: 'PERCENT' as const, value: 2500, priority: 2 },
+    ];
+    const rules = specs.map((s, i) => ({ ...s, name: s.id, createdAt: new Date(base.getTime() + i * 1000), destinationType: 'WALLET' as const, destinationId: s.id }));
+    const server = allocate(100_001, 100_001, rules);
+    const client = previewPlan(100_001, rules.map((r) => ({ id: r.id, method: r.method, value: r.value, priority: r.priority, createdAt: r.createdAt.toISOString() })));
+    expect(client.lines.map((l) => [l.id, l.requestedKobo, l.status])).toEqual(server.allocations.map((a) => [a.rule.id, a.amountKobo, a.status]));
+    expect(client.remainingKobo).toBe(server.remainingKobo);
+  });
+});

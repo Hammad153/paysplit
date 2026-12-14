@@ -51,7 +51,9 @@ export interface Beneficiary {
   category: BeneficiaryCategory;
   bankCode: string;
   bankName: string;
+  /** Masked by the API (•••••• plus the last four digits). */
   accountNumber: string;
+  accountLast4: string;
   accountName: string;
   narration: string | null;
   createdAt: string;

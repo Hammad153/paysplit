@@ -208,11 +208,11 @@ function BeneficiaryTable({ onAdd }: { onAdd: () => void }) {
   const { data: rules } = useSWR<{ destinationId: string; status: string }[]>('/rules', fetcher);
   const { data: dash } = useSWR<{ nextSalaryDate: string | null }>('/dashboard', fetcher);
   const active = (id: string) => !!rules?.some((r) => r.destinationId === id && r.status === 'ACTIVE');
-  const rows = (data ?? []).filter((b) => (!q || `${b.name} ${b.bankName} ${b.accountNumber.slice(-4)}`.toLowerCase().includes(q.toLowerCase())) && (filter === 'ALL' || (filter === 'ACTIVE') === active(b.id)));
+  const rows = (data ?? []).filter((b) => (!q || `${b.name} ${b.bankName} ${b.accountLast4}`.toLowerCase().includes(q.toLowerCase())) && (filter === 'ALL' || (filter === 'ACTIVE') === active(b.id)));
   const cols = 'md:grid md:grid-cols-[14px_1.2fr_1fr_0.9fr_0.9fr_0.9fr_96px] md:gap-[28px]';
 
   async function remove(b: Beneficiary) {
-    if (!(await confirm({ title: 'Remove this beneficiary?', body: 'Past transfers stay on record. Rules that pay them must be deleted first.', fields: [{ label: 'Name', value: b.name }, { label: 'Bank', value: `${b.bankName} •••• ${b.accountNumber.slice(-4)}` }], confirmLabel: 'Remove', danger: true }))) return;
+    if (!(await confirm({ title: 'Remove this beneficiary?', body: 'Past transfers stay on record. Rules that pay them must be deleted first.', fields: [{ label: 'Name', value: b.name }, { label: 'Bank', value: `${b.bankName} •••• ${b.accountLast4}` }], confirmLabel: 'Remove', danger: true }))) return;
     try {
       await api(`/beneficiaries/${b.id}`, { method: 'DELETE' });
       toast('ok', 'Beneficiary removed');
@@ -270,11 +270,11 @@ function BeneficiaryTable({ onAdd }: { onAdd: () => void }) {
                 <span className="min-w-0 flex-1">
                   <span className="block truncate">{b.name}</span>
                   <span className="block text-[12px] text-[#555653] md:hidden">
-                    {b.bankName} · *****{b.accountNumber.slice(-4)}
+                    {b.bankName} · *****{b.accountLast4}
                   </span>
                 </span>
                 <span className="hidden truncate md:block">{b.bankName}</span>
-                <span className="hidden md:block">*****{b.accountNumber.slice(-4)}</span>
+                <span className="hidden md:block">*****{b.accountLast4}</span>
                 <span className="hidden md:block">
                   <span className="inline-flex h-[27px] items-center rounded-[8px] border border-[#e4e4e4] bg-[#f9f9f9] px-[12px]">{catLabel(b.category)}</span>
                 </span>
@@ -466,7 +466,7 @@ export function BeneficiaryDetailScreen({ id }: { id: string }) {
                       <span className="block text-[14px] text-[#7c7c7c]">Account Number:</span>
                       <span className="block text-[clamp(28px,3vw,40px)] text-black tabular-nums">{b.accountNumber}</span>
                     </span>
-                    <button aria-label="Copy account number" className="flex size-[44px] items-center justify-center" onClick={() => navigator.clipboard.writeText(b.accountNumber).then(() => toast('ok', 'Account number copied'), () => toast('bad', 'Could not copy. Select the number instead.'))}>
+                    <button aria-label="Copy account number" className="flex size-[44px] items-center justify-center" onClick={() => api<{ accountNumber: string }>(`/beneficiaries/${b.id}/account-number`).then((r) => navigator.clipboard.writeText(r.accountNumber)).then(() => toast('ok', 'Account number copied'), () => toast('bad', 'Could not copy the account number.'))}>
                       <span className="relative size-[20px]">
                         <span className="absolute right-0 top-0 size-[14px] rounded-[4px] bg-black" />
                         <span className="absolute bottom-0 left-0 size-[14px] rounded-[4px] border-2 border-white bg-black" />
@@ -649,7 +649,7 @@ export function BeneficiaryModal({ initial, onClose, onSaved }: { initial?: Bene
   const f = useForm(initial ? beneficiarySchema.partial() : beneficiarySchema);
   const { mutate } = useSWR<Beneficiary[]>('/beneficiaries', fetcher);
   const { data: banks, error: banksErr, mutate: retryBanks } = useSWR<{ code: string; name: string }[]>(initial ? null : '/banks', fetcher);
-  const [v, setV] = useState({ bankCode: initial?.bankCode ?? '', accountNumber: initial?.accountNumber ?? '', category: initial?.category ?? 'FAMILY', narration: initial?.narration ?? '' });
+  const [v, setV] = useState({ bankCode: initial?.bankCode ?? '', accountNumber: '', category: initial?.category ?? 'FAMILY', narration: initial?.narration ?? '' });
   const [resolved, setResolved] = useState<string | null>(initial?.accountName ?? null);
   const [resolving, setResolving] = useState(false);
   const [resolveErr, setResolveErr] = useState<string | null>(null);

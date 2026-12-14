@@ -1,9 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { formatDate, formatNaira, nextSalaryDate } from '@paysplit/contracts';
+import { formatDate, formatNaira, nextSalaryDate, salaryCycle } from '@paysplit/contracts';
 import PDFDocument from 'pdfkit';
 import { Brackets, IsNull } from 'typeorm';
 import { notFound } from '../../common/errors';
 import { allocate } from '../splits/allocate';
+import { summariseStatement, type KindStatusSum } from './statement-totals';
 import { likeEscape, paginate } from '../../common/pagination';
 import { TxService } from '../../core/tx.service';
 import {
@@ -129,6 +130,10 @@ export class ActivityService {
       lastSalaryKobo: baseline,
       plannedAllocationKobo: planned,
       partition: { baselineKobo: baseline, walletsKobo: toWallets, beneficiariesKobo: planned - toWallets, remainingKobo: Math.max(0, baseline - planned) },
+      salaryCycle: (() => {
+        const c = salaryCycle(user.expectedSalaryDay ?? null, lastPayment?.receivedAt ?? null);
+        return { status: c.status, expectedDate: c.expectedDate.toISOString(), nextExpectedDate: c.nextExpectedDate.toISOString() };
+      })(),
       nextSalaryDate: user.expectedSalaryDay ? nextSalaryDate(user.expectedSalaryDay).toISOString() : null,
       wallets: wallets.slice(0, 4).map((w) => ({ id: w.id, name: w.name, category: w.category, color: w.color, balanceKobo: balances.get(w.id) ?? 0, targetKobo: w.targetKobo })),
       cashFlow: flow.map((r) => ({ month: r.month, walletsKobo: Number(r.wallets), beneficiariesKobo: Number(r.beneficiaries), salaryKobo: Number(r.salary) })),
@@ -136,8 +141,23 @@ export class ActivityService {
     };
   }
 
+  /** Totals come from SQL over the same filter as the rows, so they are never capped by the export limit. */
+  async statementTotals(userId: string, f: Omit<TxFilter, 'page' | 'pageSize'>) {
+    const raw = await this.query(userId, f)
+      .orderBy()
+      .select('t.kind', 'kind')
+      .addSelect('t.status', 'status')
+      .addSelect('COALESCE(SUM(t.amount_kobo), 0)', 'sum')
+      .addSelect('COUNT(*)', 'count')
+      .groupBy('t.kind')
+      .addGroupBy('t.status')
+      .getRawMany<{ kind: string; status: string; sum: string; count: string }>();
+    const rows: KindStatusSum[] = raw.map((r) => ({ kind: r.kind, status: r.status, sumKobo: Number(r.sum), count: Number(r.count) }));
+    return summariseStatement(rows);
+  }
+
   async statementCsv(userId: string, f: Omit<TxFilter, 'page' | 'pageSize'>) {
-    const rows = await this.query(userId, f).take(EXPORT_CAP + 1).getMany();
+    const [rows, totals] = await Promise.all([this.query(userId, f).take(EXPORT_CAP + 1).getMany(), this.statementTotals(userId, f)]);
     const cut = rows.length > EXPORT_CAP;
     const header = ['Date', 'Reference', 'Type', 'Destination / source', 'Category', 'Status', 'Direction', 'Amount (NGN)'];
     const lines = rows.slice(0, EXPORT_CAP).map((t) => {
@@ -145,7 +165,19 @@ export class ActivityService {
       return [formatDate(t.createdAt, true), t.reference, t.kind, t.counterpartyName, t.category, t.status, v.direction, (t.amountKobo / 100).toFixed(2)].map(csvCell).join(',');
     });
     if (cut) lines.push(csvCell(`Export limited to the first ${EXPORT_CAP} rows. Narrow the date range for the rest.`));
-    return [header.map(csvCell).join(','), ...lines].join('\r\n');
+    const naira = (kobo: number) => (kobo / 100).toFixed(2);
+    const summary = [
+      ['Summary (successful transactions only)', ''],
+      ['Salary received', naira(totals.salaryReceivedKobo)],
+      ['Allocated to wallets', naira(totals.allocatedToWalletsKobo)],
+      ['Transferred to beneficiaries', naira(totals.transferredToBeneficiariesKobo)],
+      ['Moved from wallets to salary account', naira(totals.walletToSalaryKobo)],
+      ['Reversed transfers', naira(totals.reversedKobo)],
+      ['Pending (not included above)', naira(totals.pendingKobo)],
+      ['Failed (not included above)', naira(totals.failedKobo)],
+      ['Transactions in period', String(totals.count)],
+    ].map((r) => r.map(csvCell).join(','));
+    return [header.map(csvCell).join(','), ...lines, '', ...summary].join('\r\n');
   }
 
   private pdf(build: (doc: PDFKit.PDFDocument) => void): Promise<Buffer> {
@@ -163,10 +195,17 @@ export class ActivityService {
   }
 
   async statementPdf(user: User, f: Omit<TxFilter, 'page' | 'pageSize'>) {
-    const rows = await this.query(user.id, f).take(2000).getMany();
+    const [rows, totals] = await Promise.all([this.query(user.id, f).take(2000).getMany(), this.statementTotals(user.id, f)]);
     return this.pdf((doc) => {
       doc.fontSize(12).fillColor('#334155').text(`Statement for ${user.firstName} ${user.lastName}`);
       doc.text(`Period: ${f.from ?? 'start'} to ${f.to ?? formatDate(new Date())}`);
+      doc.moveDown(0.5).fontSize(10).fillColor('#0f172a');
+      doc.text(`Salary received: ${formatNaira(totals.salaryReceivedKobo)}`);
+      doc.text(`Allocated to wallets: ${formatNaira(totals.allocatedToWalletsKobo)}`);
+      doc.text(`Transferred to beneficiaries: ${formatNaira(totals.transferredToBeneficiariesKobo)}`);
+      doc.text(`Moved from wallets to salary account: ${formatNaira(totals.walletToSalaryKobo)}`);
+      doc.text(`Pending: ${formatNaira(totals.pendingKobo)}   Failed: ${formatNaira(totals.failedKobo)}   (neither is included in the totals above)`);
+      doc.text(`${totals.count} transaction(s) in this period`);
       doc.moveDown();
       doc.fontSize(9);
       for (const t of rows) {

@@ -1,5 +1,5 @@
 'use client';
-import { formatNaira, percentOf, previewRule, ruleSchema } from '@paysplit/contracts';
+import { formatNaira, previewPlan, previewRule, ruleSchema } from '@paysplit/contracts';
 import clsx from 'clsx';
 import { Play } from 'lucide-react';
 import Image from 'next/image';
@@ -25,17 +25,22 @@ const created = (iso: string) => {
 };
 /** Segment colours in board order; repeat when there are more rules. */
 const SEG = ['#33a7f5', '#33f5f1', '#121212', '#0c466d', '#0f3795', '#33a7f5'];
-const planned = (r: Rule, base: number) => (r.method === 'FIXED' ? r.value : percentOf(base, r.value));
 const byFilter = (r: Rule, f: Filter) => f === 'ALL' || (f === 'ACTIVE' ? r.status === 'ACTIVE' : r.status !== 'ACTIVE');
 
 function useRules() {
   const rules = useSWR<R[]>('/rules', fetcher);
-  const { data: dash } = useSWR<{ lastSalaryKobo: number }>('/dashboard', fetcher);
+  const { data: dash } = useSWR<{ lastSalaryKobo: number; salaryBalanceKobo: number; salaryCycle: { status: string; expectedDate: string; nextExpectedDate: string } }>('/dashboard', fetcher);
   const base = dash?.lastSalaryKobo ?? 0;
+  const available = dash?.salaryBalanceKobo ?? 0;
   const active = (rules.data ?? []).filter((r) => r.status === 'ACTIVE');
-  const segs = active.map((r, i) => ({ r, amount: planned(r, base), color: SEG[i % SEG.length]! }));
-  const total = segs.reduce((s, x) => s + x.amount, 0);
-  return { ...rules, base, segs, total, left: Math.max(0, base - total), pct: base ? Math.min(100, Math.round((total / base) * 100)) : 0 };
+  // Same ordering, rounding and skip rules as the server, so what is shown here is what a run would do.
+  const plan = previewPlan(base, active);
+  const lineById = new Map(plan.lines.map((l) => [l.id, l]));
+  const segs = active
+    .filter((r) => lineById.get(r.id)?.status === 'ALLOCATE')
+    .map((r, i) => ({ r, amount: lineById.get(r.id)!.allocatedKobo, color: SEG[i % SEG.length]! }));
+  const total = plan.totalAllocatedKobo;
+  return { ...rules, base, available, cycle: dash?.salaryCycle, plan, active, segs, total, left: plan.remainingKobo, pct: base ? Math.min(100, Math.round((total / base) * 100)) : 0 };
 }
 
 function useActions(mutate: () => void) {
@@ -240,6 +245,15 @@ function Allocation({ data }: { data: ReturnType<typeof useRules> }) {
           <span className="text-[28px] font-medium text-[#171918] tabular-nums">{data.base ? naira(data.base) : 'No salary yet'}</span>
         </div>
         <div className="flex flex-wrap gap-x-[28px] gap-y-[12px]">
+          {data.cycle && data.cycle.status !== 'NOT_SET' && (
+            <div className="flex flex-col gap-[4px]">
+              <span className="text-[12px] text-[#555653]">Next expected split</span>
+              <span className="text-[18px] font-medium text-[#171918]">
+                {new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' }).format(new Date(data.cycle.status === 'RECEIVED' ? data.cycle.nextExpectedDate : data.cycle.expectedDate))}
+              </span>
+              <span className="text-[12px] text-[#555653]">{data.cycle.status === 'AWAITED' ? 'Salary still awaited. No split runs until it arrives.' : 'Estimate. A split only runs after salary is confirmed.'}</span>
+            </div>
+          )}
           <div className="flex flex-col gap-[4px]">
             <span className="text-[12px] text-[#555653]">Total Allocated</span>
             <span className="text-[18px] font-medium text-[#171918] tabular-nums">{naira(data.total)}</span>
@@ -259,13 +273,48 @@ function Allocation({ data }: { data: ReturnType<typeof useRules> }) {
         </p>
         <Bar segs={data.segs} base={data.base} />
         <Legend segs={data.segs} />
-        {data.base > 0 && data.total > data.base && <p className="text-[12px] text-[#b54708]">Your active rules add up to more than your last salary. Lower-priority rules will be skipped.</p>}
+        <PlanPreview data={data} />
       </div>
     </div>
   );
 }
 
 
+
+/** Whole-plan preview: priority order, what each rule would move, what would be skipped, and why. */
+function PlanPreview({ data }: { data: ReturnType<typeof useRules> }) {
+  const { plan, active, base, available } = data;
+  if (!active.length) return null;
+  const names = new Map(active.map((r) => [r.id, r]));
+  const skipped = plan.lines.filter((l) => l.status === 'SKIPPED_INSUFFICIENT_FUNDS');
+  return (
+    <div className="mt-[8px] rounded-[16px] border border-[#e4e4e4] bg-white/70 p-[12px] md:p-[16px]">
+      <h3 className="text-[14px] font-medium text-[#171918]">Plan preview</h3>
+      <p className="mt-[4px] text-[12px] text-[#555653]">
+        Rules run in priority order: 1 first. Percentages are taken from the full salary. A rule that does not fit in what is left is skipped whole.
+        {base > 0 ? ` Based on your last salary of ${naira(base)}.` : ' Based on a salary that has not arrived yet.'}
+      </p>
+      {base > 0 && (
+        <ol className="mt-[8px] divide-y divide-[#eee] text-[14px]">
+          {plan.lines.map((l) => (
+            <li key={l.id} className="flex flex-wrap items-center gap-x-[12px] gap-y-[2px] py-[8px]">
+              <span className="w-[22px] text-[12px] text-[#7c7c7c]" aria-label={`Priority ${l.priority}`}>{l.priority}</span>
+              <span className="min-w-0 flex-1 truncate">{names.get(l.id)?.name} <span className="text-[#7c7c7c]">to {names.get(l.id)?.destinationName}</span></span>
+              <span className="tabular-nums">{naira(l.requestedKobo)}</span>
+              <span className={l.status === 'ALLOCATE' ? 'text-[#589e67]' : 'text-[#af4b4b]'}>{l.status === 'ALLOCATE' ? 'Will run' : 'Skipped: not enough left'}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+      <div role="status" aria-live="polite" className="mt-[8px] space-y-[4px] text-[13px]">
+        {plan.overAllocatedPercent && <p className="text-[#b54708]">Your percentage rules add up to {(plan.totalPercentBps / 100).toLocaleString('en-NG', { maximumFractionDigits: 2 })}%, which is more than 100% of your salary. Lower-priority rules will be skipped.</p>}
+        {!plan.overAllocatedPercent && skipped.length > 0 && <p className="text-[#b54708]">{skipped.length} rule{skipped.length === 1 ? '' : 's'} would be skipped because the earlier ones use the money first. Raise the salary baseline, lower an amount, or change the priority.</p>}
+        {base > 0 && available < plan.totalAllocatedKobo && <p className="text-[#b54708]">Your salary account currently holds {naira(available)}. Rules only run on confirmed salary that is available, so some may be skipped until more arrives.</p>}
+        {base > 0 && plan.remainingKobo > 0 && <p className="text-[#555653]">{naira(plan.remainingKobo)} would stay in your salary account.</p>}
+      </div>
+    </div>
+  );
+}
 
 // ---------------- create / edit ----------------
 
@@ -300,7 +349,7 @@ function RuleModal({ initial, preset, onClose, onSaved }: { initial?: Rule; pres
     addEventListener('keydown', k);
     return () => removeEventListener('keydown', k);
   }, [onClose]);
-  const options = v.type === 'WALLET' ? (wallets ?? []).map((w) => ({ id: w.id, label: `${w.name} (current bal: ${formatNaira(w.balanceKobo)})` })) : (bens ?? []).map((b) => ({ id: b.id, label: `${b.name} (${b.bankName} •••• ${b.accountNumber.slice(-4)})` }));
+  const options = v.type === 'WALLET' ? (wallets ?? []).map((w) => ({ id: w.id, label: `${w.name} (current bal: ${formatNaira(w.balanceKobo)})` })) : (bens ?? []).map((b) => ({ id: b.id, label: `${b.name} (${b.bankName} •••• ${b.accountLast4})` }));
   const verified = me.kycStatus === 'APPROVED';
 
   async function save(e: React.FormEvent) {

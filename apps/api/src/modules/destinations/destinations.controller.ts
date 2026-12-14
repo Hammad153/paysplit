@@ -96,6 +96,12 @@ export class DestinationsController {
     return this.destinationsService.getBeneficiary(currentUser.id, beneficiaryId);
   }
 
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Get('beneficiaries/:id/account-number')
+  revealAccountNumber(@CurrentUser() currentUser: User, @Param('id', uuidParamPipe) beneficiaryId: string) {
+    return this.destinationsService.revealAccountNumber(currentUser.id, beneficiaryId);
+  }
+
   @Post('beneficiaries')
   createBeneficiary(
     @CurrentUser() currentUser: User,

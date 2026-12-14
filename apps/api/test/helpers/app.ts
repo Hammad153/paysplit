@@ -200,6 +200,8 @@ export function api(h: Harness, u: TestUser) {
   return {
     get: (path: string) => wrap(agent.get(path)),
     post: (path: string, body?: object, headers: Record<string, string> = {}) => wrap(agent.post(path)).set(headers).send(body ?? {}),
+    patch: (path: string, body?: object) => wrap(agent.patch(path)).send(body ?? {}),
+    delete: (path: string) => wrap(agent.delete(path)),
   };
 }
 

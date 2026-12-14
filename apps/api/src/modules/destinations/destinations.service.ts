@@ -265,11 +265,25 @@ export class DestinationsService {
     return { accountName: accountInfo.accountName, bankName: matchedBank.name };
   }
 
-  listBeneficiaries(userId: string) {
-    return this.txService.manager.getRepository(Beneficiary).find({
+  /** Account numbers leave the API masked; the full number is only available through revealAccountNumber. */
+  private masked<T extends { accountNumber: string; recipientCode?: string | null }>(beneficiary: T) {
+    const { recipientCode: _recipient, ...rest } = beneficiary;
+    return { ...rest, accountNumber: `${'•'.repeat(6)}${beneficiary.accountNumber.slice(-4)}`, accountLast4: beneficiary.accountNumber.slice(-4) };
+  }
+
+  async listBeneficiaries(userId: string) {
+    const rows = await this.txService.manager.getRepository(Beneficiary).find({
       where: { userId, archivedAt: IsNull() },
       order: { createdAt: 'ASC' },
     });
+    return rows.map((row) => this.masked(row));
+  }
+
+  async revealAccountNumber(userId: string, beneficiaryId: string) {
+    const beneficiary = await this.txService.manager.getRepository(Beneficiary).findOneBy({ id: beneficiaryId, userId, archivedAt: IsNull() });
+    if (!beneficiary) throw notFound('Beneficiary');
+    await this.auditService.log({ actorId: userId, userId, action: 'beneficiary.account_number_revealed', entity: 'beneficiary', entityId: beneficiaryId });
+    return { accountNumber: beneficiary.accountNumber };
   }
 
   async getBeneficiary(userId: string, beneficiaryId: string) {
@@ -295,7 +309,7 @@ export class DestinationsService {
         .getRawOne<{ sent: string }>(),
     ]);
 
-    return { ...beneficiary, rules: linkedRules, totalSentKobo: Number(sentSummary?.sent ?? 0) };
+    return { ...this.masked(beneficiary), rules: linkedRules, totalSentKobo: Number(sentSummary?.sent ?? 0) };
   }
 
   async createBeneficiary(user: User, input: BeneficiaryInput) {
@@ -337,7 +351,7 @@ export class DestinationsService {
         { actorId: user.id, userId: user.id, action: 'beneficiary.created', entity: 'beneficiary', entityId: created.id },
         manager,
       );
-      return created;
+      return this.masked(created);
     });
   }
 

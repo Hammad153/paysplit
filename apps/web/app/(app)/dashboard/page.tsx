@@ -30,12 +30,34 @@ interface Dashboard {
   plannedAllocationKobo: number;
   partition: { baselineKobo: number; walletsKobo: number; beneficiariesKobo: number; remainingKobo: number };
   nextSalaryDate: string | null;
+  salaryCycle: { status: 'NOT_SET' | 'UPCOMING' | 'AWAITED' | 'RECEIVED'; expectedDate: string; nextExpectedDate: string };
   wallets: { id: string; name: string; category: string; color: WalletColor | null; balanceKobo: number; targetKobo: number | null }[];
   cashFlow: { month: string; walletsKobo: number; beneficiariesKobo: number; salaryKobo: number }[];
 }
 
 const naira = (k: number) => formatNaira(k).replace(/\.00$/, '');
 const TZ = 'Africa/Lagos';
+
+const fmtDay = (iso: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(iso));
+
+/** The expected date is an estimate. This chip never says a split happened; only a confirmed payment does. */
+function CycleChip({ status, ready }: { status: Dashboard['salaryCycle']['status']; ready: boolean }) {
+  const [label, bg, fg] =
+    status === 'NOT_SET'
+      ? ['Set your salary day', '#fff6e5', '#b7791f']
+      : status === 'AWAITED'
+        ? ['Salary still awaited', '#fff6e5', '#b7791f']
+        : status === 'RECEIVED'
+          ? ['Salary received this month', '#eef5f0', '#589e67']
+          : ready
+            ? ['Ready for salary', '#eef5f0', '#589e67']
+            : ['Setup needed', '#f7eded', '#af4b4b'];
+  return (
+    <span className="inline-flex h-[25px] items-center rounded-[20px] px-[6px] text-[12px] font-medium" style={{ background: bg, color: fg }}>
+      {label}
+    </span>
+  );
+}
 
 function greeting(now: Date) {
   const h = Number(new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: 'numeric', hourCycle: 'h23' }).format(now));
@@ -161,13 +183,13 @@ export default function DashboardPage() {
             <span className="text-[#555653]">Active wallets</span>
             <span className="text-black">{d.walletCount ? `${d.walletsWithTarget} Target wallet${d.walletsWithTarget === 1 ? '' : 's'}` : 'No wallet created'}</span>
           </Metric>
-          <Metric title="Expected Next Split Run" href="/settings" value={d.nextSalaryDate ? new Intl.DateTimeFormat('en-US', { timeZone: TZ, month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(d.nextSalaryDate)) : '-'}>
-            <span className="text-[#555653]">Fund Status:</span>
-            {d.activeRuleCount > 0 && verified ? (
-              <span className="inline-flex h-[25px] items-center rounded-[20px] bg-[#eef5f0] px-[6px] text-[12px] font-medium text-[#589e67]">Ready</span>
-            ) : (
-              <span className="inline-flex h-[25px] items-center rounded-[20px] bg-[#f7eded] px-[6px] text-[12px] font-medium text-[#af4b4b]">Unavailable</span>
-            )}
+          <Metric
+            title="Expected Next Split Run"
+            href="/settings"
+            value={d.salaryCycle.status === 'NOT_SET' ? '-' : fmtDay(d.salaryCycle.status === 'AWAITED' || d.salaryCycle.status === 'UPCOMING' ? d.salaryCycle.expectedDate : d.salaryCycle.nextExpectedDate)}
+          >
+            <span className="text-[#555653]">Expected, not confirmed:</span>
+            <CycleChip status={d.salaryCycle.status} ready={d.activeRuleCount > 0 && verified} />
           </Metric>
         </div>
       </div>

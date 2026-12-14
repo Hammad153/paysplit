@@ -58,6 +58,12 @@ export class ActivityController {
     return new StreamableFile(pdfBuffer);
   }
 
+  @Get('statements/summary')
+  summary(@CurrentUser() currentUser: User, @Query(new ZodPipe(transactionQuerySchema)) query: z.infer<typeof transactionQuerySchema>) {
+    const { page: _p, pageSize: _s, ...filters } = query;
+    return this.activityService.statementTotals(currentUser.id, filters);
+  }
+
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Get('statements')
   async statement(

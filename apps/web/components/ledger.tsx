@@ -48,6 +48,8 @@ export function LedgerPanel({
   scope,
   mode = 'kind',
   hideTabs,
+  advancedFilters,
+  onFilterChange,
 }: {
   title: string;
   pageSize: number;
@@ -60,11 +62,19 @@ export function LedgerPanel({
   /** Tabs filter by kind (wallet / beneficiary) or by direction (money in / out). */
   mode?: 'kind' | 'direction';
   hideTabs?: boolean;
+  /** Adds status and date-range filters (Transactions page). */
+  advancedFilters?: boolean;
+  /** Reports the active filters (without paging) so exports can use the same selection. */
+  onFilterChange?: (filters: URLSearchParams) => void;
 }) {
   const [tab, setTab] = useState<Tab>('ALL');
   const [q, setQ] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  const [status, setStatus] = useState('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const badRange = !!from && !!to && from > to;
   useEffect(() => {
     const t = setTimeout(() => (setSearch(q.trim()), setPage(1)), 300);
     return () => clearTimeout(t);
@@ -72,6 +82,16 @@ export function LedgerPanel({
   const qs = new URLSearchParams({ ...scope, page: String(page), pageSize: String(pageSize) });
   if (tab !== 'ALL') qs.set(mode === 'kind' ? 'kind' : 'direction', tab);
   if (search) qs.set('search', search);
+  if (advancedFilters) {
+    if (status) qs.set('status', status);
+    if (from) qs.set('from', from);
+    if (to && !badRange) qs.set('to', to);
+  }
+  const filterKey = [...qs.entries()].filter(([k]) => k !== 'page' && k !== 'pageSize').map(([k, v]) => `${k}=${v}`).join('&');
+  useEffect(() => {
+    onFilterChange?.(new URLSearchParams(filterKey));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filterKey]);
   // SWR keys by URL, so a slower stale answer never overwrites the current filter.
   const { data, error, isLoading, mutate } = useSWR<Page<Activity>>(`/transactions?${qs}`, fetcher, { keepPreviousData: true });
 
@@ -94,6 +114,35 @@ export function LedgerPanel({
           ))}
         </div>}
       </div>
+
+      {advancedFilters && (
+        <div className="flex flex-wrap items-end gap-[12px] px-[16px]" role="group" aria-label="Filter transactions">
+          <label className="flex flex-col gap-[4px] text-[12px] text-[#555653]">
+            Status
+            <select value={status} onChange={(e) => (setStatus(e.target.value), setPage(1))} className="h-[40px] rounded-[12px] border border-[#e4e4e4] bg-white px-[10px] text-[14px] text-[#171918]">
+              <option value="">All statuses</option>
+              <option value="SUCCESS">Success</option>
+              <option value="PENDING">Pending</option>
+              <option value="RETRYING">Retrying</option>
+              <option value="FAILED">Failed</option>
+            </select>
+          </label>
+          <label className="flex flex-col gap-[4px] text-[12px] text-[#555653]">
+            From
+            <input type="date" value={from} max={to || undefined} onChange={(e) => (setFrom(e.target.value), setPage(1))} className="h-[40px] rounded-[12px] border border-[#e4e4e4] bg-white px-[10px] text-[14px] text-[#171918]" />
+          </label>
+          <label className="flex flex-col gap-[4px] text-[12px] text-[#555653]">
+            To
+            <input type="date" value={to} min={from || undefined} onChange={(e) => (setTo(e.target.value), setPage(1))} className="h-[40px] rounded-[12px] border border-[#e4e4e4] bg-white px-[10px] text-[14px] text-[#171918]" />
+          </label>
+          {(status || from || to) && (
+            <button type="button" onClick={() => (setStatus(''), setFrom(''), setTo(''), setPage(1))} className="h-[40px] rounded-[12px] border border-[#e4e4e4] px-[14px] text-[14px]">
+              Clear filters
+            </button>
+          )}
+          {badRange && <p role="alert" className="basis-full text-[13px] text-[#af4b4b]">The start date is after the end date.</p>}
+        </div>
+      )}
 
       <div className="overflow-hidden rounded-[20px] border border-[#e4e4e4] bg-white">
         <div className={clsx('hidden h-[46px] items-center gap-[28px] border-b border-[#e4e4e4] px-[14px] text-[12px] text-[#555653] lg:grid', cols)}>
@@ -121,8 +170,8 @@ export function LedgerPanel({
           </div>
         ) : !data?.items.length ? (
           <div className="flex flex-col items-center justify-center gap-[6px] px-[16px] py-[46px] text-center">
-            <p className="text-[20px] text-black">{search || tab !== 'ALL' ? 'Nothing matches' : 'No activity yet'}</p>
-            <p className="text-[14px] text-black">{search || tab !== 'ALL' ? 'Try another search or tab.' : 'Activities will be displayed here.'}</p>
+            <p className="text-[20px] text-black">{search || tab !== 'ALL' || status || from || to ? 'Nothing matches' : 'No activity yet'}</p>
+            <p className="text-[14px] text-black">{search || tab !== 'ALL' || status || from || to ? 'Try other filters or a different search.' : 'Activities will be displayed here.'}</p>
           </div>
         ) : (
           <ul className={clsx(isLoading && 'opacity-60')}>

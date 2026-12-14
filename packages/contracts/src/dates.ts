@@ -39,3 +39,31 @@ export function nextSalaryDate(salaryDay: number, referenceDate: Date = new Date
   }
   return buildClampedUtcDate(todayUtc.getUTCFullYear(), todayUtc.getUTCMonth() + 1, salaryDay);
 }
+
+export type SalaryCycleStatus = 'NOT_SET' | 'UPCOMING' | 'AWAITED' | 'RECEIVED';
+
+/** Days before the expected date in which an arriving salary still counts for that cycle (early payroll). */
+const EARLY_PAYMENT_WINDOW_DAYS = 5;
+
+/**
+ * Where the user is in their monthly pay cycle. The expected date is an estimate only: AWAITED means the
+ * date has passed without a confirmed salary, and nothing may be shown as split or completed until a
+ * payment is actually confirmed.
+ */
+export function salaryCycle(
+  salaryDay: number | null,
+  lastPaymentAt: Date | null,
+  now: Date = new Date(),
+): { status: SalaryCycleStatus; expectedDate: Date; nextExpectedDate: Date } {
+  if (!salaryDay) {
+    return { status: 'NOT_SET', expectedDate: now, nextExpectedDate: now };
+  }
+  const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const thisMonth = buildClampedUtcDate(today.getUTCFullYear(), today.getUTCMonth(), salaryDay);
+  const nextMonth = buildClampedUtcDate(today.getUTCFullYear(), today.getUTCMonth() + 1, salaryDay);
+  const windowStart = new Date(thisMonth.getTime() - EARLY_PAYMENT_WINDOW_DAYS * 86_400_000);
+  const receivedThisCycle = !!lastPaymentAt && lastPaymentAt >= windowStart;
+  if (receivedThisCycle) return { status: 'RECEIVED', expectedDate: thisMonth, nextExpectedDate: nextMonth };
+  if (thisMonth > today) return { status: 'UPCOMING', expectedDate: thisMonth, nextExpectedDate: thisMonth };
+  return { status: 'AWAITED', expectedDate: thisMonth, nextExpectedDate: nextMonth };
+}

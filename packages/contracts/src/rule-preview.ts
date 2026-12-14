@@ -70,3 +70,54 @@ export function previewRule(baseKobo: number, otherRules: PreviewRule[], draft: 
   if (amountKobo > remaining) return { status: 'EXCEEDS_REMAINING', ...result, remainingAfterKobo: remaining, shortfallKobo: amountKobo - remaining };
   return { status: 'OK', ...result, remainingAfterKobo: remaining - amountKobo, shortfallKobo: 0 };
 }
+
+export interface PlanLine {
+  id: string;
+  priority: number;
+  requestedKobo: number;
+  allocatedKobo: number;
+  status: 'ALLOCATE' | 'SKIPPED_INSUFFICIENT_FUNDS';
+  remainingAfterKobo: number;
+}
+
+export interface PlanPreview {
+  lines: PlanLine[];
+  totalAllocatedKobo: number;
+  remainingKobo: number;
+  totalPercentBps: number;
+  overAllocatedPercent: boolean;
+}
+
+/**
+ * The whole active plan against a salary, in the same order and with the same rounding and skip rules
+ * as the server's allocate(): a rule that does not fit is skipped whole and spends nothing.
+ */
+export function previewPlan(baseKobo: number, rules: PreviewRule[]): PlanPreview {
+  const ordered = [...rules].sort(
+    (a, b) => a.priority - b.priority || new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime() || a.id.localeCompare(b.id),
+  );
+  let remaining = Math.max(0, baseKobo);
+  const lines: PlanLine[] = [];
+  for (const rule of ordered) {
+    const requestedKobo = amountFor(baseKobo, rule);
+    if (requestedKobo <= 0) continue;
+    const fits = requestedKobo <= remaining;
+    if (fits) remaining -= requestedKobo;
+    lines.push({
+      id: rule.id,
+      priority: rule.priority,
+      requestedKobo,
+      allocatedKobo: fits ? requestedKobo : 0,
+      status: fits ? 'ALLOCATE' : 'SKIPPED_INSUFFICIENT_FUNDS',
+      remainingAfterKobo: remaining,
+    });
+  }
+  const totalPercentBps = rules.filter((r) => r.method === 'PERCENT').reduce((sum, r) => sum + r.value, 0);
+  return {
+    lines,
+    totalAllocatedKobo: lines.reduce((sum, l) => sum + l.allocatedKobo, 0),
+    remainingKobo: remaining,
+    totalPercentBps,
+    overAllocatedPercent: totalPercentBps > FULL_SALARY_BPS,
+  };
+}
