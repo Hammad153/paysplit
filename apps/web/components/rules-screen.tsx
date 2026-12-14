@@ -1,0 +1,424 @@
+'use client';
+import { formatNaira, ruleSchema } from '@paysplit/contracts';
+import clsx from 'clsx';
+import { Play } from 'lucide-react';
+import Image from 'next/image';
+import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { useEffect, useState, type ReactNode } from 'react';
+import useSWR from 'swr';
+import { api, errorMessage, fetcher } from '@/lib/api';
+import { useMe } from '@/lib/session';
+import type { Beneficiary, Rule, Wallet } from '@/lib/types';
+import { useForm } from '@/lib/use-form';
+import { useConfirm, useToast } from './feedback';
+
+/** Board Split Rules: web 6057:29667 + create 6170:42046; phone 6334:11769, details 6501:16077, create 6579:11908. */
+type R = Rule & { allocatedThisMonthKobo: number };
+type Filter = 'ALL' | 'ACTIVE' | 'PAUSED';
+const naira = (k: number) => formatNaira(k).replace(/\.00$/, '');
+const TZ = 'Africa/Lagos';
+const method = (r: Pick<Rule, 'method' | 'value'>) => (r.method === 'FIXED' ? naira(r.value) : `${(r.value / 100).toLocaleString('en-NG', { maximumFractionDigits: 2 })}%`);
+const created = (iso: string) => {
+  const f = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-US', { timeZone: TZ, ...o }).format(new Date(iso));
+  return `${f({ month: 'short', day: 'numeric', year: 'numeric' })} | ${f({ hour: '2-digit', minute: '2-digit', hour12: true }).replace(' ', '')}`;
+};
+/** Segment colours in board order; repeat when there are more rules. */
+const SEG = ['#33a7f5', '#33f5f1', '#121212', '#0c466d', '#0f3795', '#33a7f5'];
+const planned = (r: Rule, base: number) => (r.method === 'FIXED' ? r.value : Math.floor((base * r.value) / 10_000));
+const byFilter = (r: Rule, f: Filter) => f === 'ALL' || (f === 'ACTIVE' ? r.status === 'ACTIVE' : r.status !== 'ACTIVE');
+
+function useRules() {
+  const rules = useSWR<R[]>('/rules', fetcher);
+  const { data: dash } = useSWR<{ lastSalaryKobo: number }>('/dashboard', fetcher);
+  const base = dash?.lastSalaryKobo ?? 0;
+  const active = (rules.data ?? []).filter((r) => r.status === 'ACTIVE');
+  const segs = active.map((r, i) => ({ r, amount: planned(r, base), color: SEG[i % SEG.length]! }));
+  const total = segs.reduce((s, x) => s + x.amount, 0);
+  return { ...rules, base, segs, total, left: Math.max(0, base - total), pct: base ? Math.min(100, Math.round((total / base) * 100)) : 0 };
+}
+
+function useActions(mutate: () => void) {
+  const toast = useToast();
+  const confirm = useConfirm();
+  const { me } = useMe();
+  const verified = me.kycStatus === 'APPROVED';
+  return {
+    verified,
+    async act(r: Rule, action: 'activate' | 'pause' | 'delete') {
+      if (action === 'activate' && !verified) return toast('bad', 'Verify your identity first. Rules can only run once onboarding is complete.');
+      const ok = await confirm(
+        action === 'delete'
+          ? { title: 'Delete this rule?', body: 'Past splits made by it stay on record.', fields: [{ label: 'Rule', value: r.name }], confirmLabel: 'Delete rule', danger: true }
+          : action === 'pause'
+            ? { title: 'Pause this rule?', body: 'It will not take money from your next salary until you resume it.', fields: [{ label: 'Rule', value: r.name }], confirmLabel: 'Pause rule' }
+            : { title: 'Resume this rule?', body: 'From your next salary, PaySplit will move this money automatically.', fields: [{ label: 'Rule', value: r.name }, { label: 'Amount', value: method(r) }, { label: 'To', value: r.destinationName }], confirmLabel: 'Resume rule' },
+      );
+      if (!ok) return false;
+      try {
+        await api(action === 'delete' ? `/rules/${r.id}` : `/rules/${r.id}/${action}`, { method: action === 'delete' ? 'DELETE' : 'POST' });
+        toast('ok', action === 'delete' ? 'Rule deleted' : action === 'pause' ? 'Rule paused' : 'Rule is running again');
+        mutate();
+        return true;
+      } catch (e) {
+        toast('bad', errorMessage(e));
+        return false;
+      }
+    },
+  };
+}
+
+export function RulesScreen() {
+  const params = useSearchParams();
+  const router = useRouter();
+  const data = useRules();
+  const { act, verified } = useActions(() => data.mutate());
+  const [filter, setFilter] = useState<Filter>('ALL');
+  const [q, setQ] = useState('');
+  const editId = params.get('edit');
+  const open = params.get('new') === '1' || !!editId;
+  const editing = data.data?.find((r) => r.id === editId);
+  const go = (s: string) => router.replace(`/rules${s}`, { scroll: false });
+  const rows = (data.data ?? []).filter((r) => byFilter(r, filter) && (!q || `${r.name} ${r.destinationName}`.toLowerCase().includes(q.toLowerCase())));
+
+  return (
+    <>
+
+      <div>
+        <div className="flex flex-col gap-[16px] px-[12px] py-[20px] md:flex-row md:items-center md:justify-between md:px-[36px]">
+          <div className="flex flex-col gap-[8px]">
+            <h1 className="font-[Arimo,sans-serif] text-[24px] leading-[32px] text-black">Split Rules</h1>
+            <p className="flex gap-[8px] text-[14px]">
+              <Link href="/dashboard" className="font-medium text-[#33a7f5]">
+                Dashboard
+              </Link>
+              <span className="text-[#bec2cc]">/</span>
+              <span className="text-[#727a90]">Split Rules</span>
+            </p>
+          </div>
+          <button onClick={() => go('?new=1')} className="flex h-[60px] items-center gap-[8px] rounded-[12px] bg-[#33a7f5] px-[16px] text-[14px] text-white">
+            <Image src="/figma/plus-16.svg" alt="" width={16} height={16} /> Add New Rule
+          </button>
+        </div>
+        <div className="mx-[12px] mb-[20px] flex flex-col gap-[16px] rounded-[24px] border border-[#e4e4e4] bg-white px-[8px] pb-[20px] pt-[8px] md:mx-[20px] md:rounded-[32px] md:px-[16px] md:pt-[16px]">
+          {!verified && (
+            <p role="status" className="rounded-[12px] border border-[#fedf89] bg-[#fffaeb] px-[16px] py-[12px] text-[14px] text-[#93370d]">
+              You can set up rules now. They start moving money once your identity is verified.{' '}
+              <Link href="/onboarding" className="font-semibold underline">
+                Complete onboarding
+              </Link>
+            </p>
+          )}
+          <Allocation data={data} />
+          <section className="flex flex-col gap-[10px] rounded-[24px] border border-[#e4e4e4] bg-[#f9f9f9] p-[8px]">
+            <div className="flex flex-wrap items-center gap-[12px] px-[8px] md:h-[41px] md:flex-nowrap md:px-[16px]">
+              <h2 className="w-full md:w-auto md:flex-1 text-[18px] text-[#171918]">All Salary Rules</h2>
+              <label className="flex h-[44px] min-w-0 flex-1 items-center gap-[12px] rounded-[12px] border md:h-[40px] md:w-[146px] md:flex-none border-[#e4e4e4] px-[14px]">
+                <Image src="/figma/search-20.svg" alt="" width={20} height={20} />
+                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" aria-label="Search rules" className="min-w-0 flex-1 bg-transparent text-[14px] outline-none placeholder:text-[#60635f]" />
+              </label>
+              <Segment value={filter} onChange={setFilter} />
+            </div>
+            <div className="overflow-x-auto rounded-[20px] border border-[#e4e4e4] bg-white">
+              <div className="min-w-[1000px]">
+                <div className="grid h-[46px] grid-cols-[14px_1.6fr_1.9fr_88px_164px_137px_96px] items-center gap-[28px] border-b border-[#e4e4e4] px-[14px] text-[12px] text-[#555653]">
+                  <span className="size-[14px] rounded-[3px] border border-[#e4e4e4]" aria-hidden />
+                  <span className="text-[13px]">Rule Name</span>
+                  <span className="text-[13px]">Destination</span>
+                  <span>Method</span>
+                  <span>Date Created</span>
+                  <span>Allocated This Month</span>
+                  <span>Action</span>
+                </div>
+                {data.error ? (
+                  <Retry msg={errorMessage(data.error)} retry={() => data.mutate()} />
+                ) : !data.data ? (
+                  <div className="space-y-[8px] p-[14px]">{[0, 1, 2].map((i) => <div key={i} className="skeleton h-[34px] rounded-[6px]" />)}</div>
+                ) : !rows.length ? (
+                  <p className="px-[14px] py-[40px] text-center text-[14px] text-[#555653]">{data.data.length ? 'No rules match.' : 'No rules yet. Add a rule to say how much of each salary goes where.'}</p>
+                ) : (
+                  rows.map((r) => (
+                    <div key={r.id} className="grid h-[50px] grid-cols-[14px_1.6fr_1.9fr_88px_164px_137px_96px] items-center gap-[28px] border-b border-[#e4e4e4] px-[14px] text-[14px] text-[#171918] last:border-b-0">
+                      <span className="size-[14px] rounded-[3px] border border-[#e4e4e4]" aria-hidden />
+                      <span className="flex min-w-0 items-center gap-[8px]">
+                        <span className="truncate">{r.name}</span>
+                        {r.status !== 'ACTIVE' && <span className="shrink-0 rounded-[20px] bg-[#f1f2f4] px-[6px] py-[2px] text-[12px] text-[#555653]">{r.status === 'DRAFT' ? 'Draft' : 'Paused'}</span>}
+                      </span>
+                      <span className="truncate">{r.destinationName}</span>
+                      <span>{method(r)}</span>
+                      <span>{created(r.createdAt)}</span>
+                      <span className="font-medium text-black">{naira(r.allocatedThisMonthKobo)}</span>
+                      <span className="flex items-center justify-end gap-[4px]">
+                        {r.status === 'ACTIVE' ? (
+                          <IconBtn label={`Pause ${r.name}`} onClick={() => act(r, 'pause')}>
+                            <Image src="/figma/r-pause.svg" alt="" width={18} height={18} />
+                          </IconBtn>
+                        ) : (
+                          <IconBtn label={`Resume ${r.name}`} onClick={() => act(r, 'activate')}>
+                            <Play className="size-[18px]" strokeWidth={1.5} />
+                          </IconBtn>
+                        )}
+                        <IconBtn label={`Edit ${r.name}`} onClick={() => go(`?edit=${r.id}`)}>
+                          <Image src="/figma/r-edit.svg" alt="" width={18} height={18} />
+                        </IconBtn>
+                        <IconBtn label={`Delete ${r.name}`} onClick={() => act(r, 'delete')}>
+                          <Image src="/figma/r-trash.svg" alt="" width={18} height={18} />
+                        </IconBtn>
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+            {data.data && <p className="px-[10px] py-[6px] text-[14px] text-[#7c7c7c]">Showing {rows.length} of {data.data.length} rules</p>}
+          </section>
+        </div>
+      </div>
+      {open && (editId ? editing ? <RuleModal initial={editing} onClose={() => go('')} onSaved={() => data.mutate()} /> : null : <RuleModal onClose={() => go('')} onSaved={() => data.mutate()} preset={params.get('wallet') ? { type: 'WALLET', id: params.get('wallet')! } : params.get('beneficiary') ? { type: 'BENEFICIARY', id: params.get('beneficiary')! } : undefined} />)}
+    </>
+  );
+}
+
+function IconBtn({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+  return (
+    <button aria-label={label} title={label} onClick={onClick} className="flex size-[30px] items-center justify-center rounded-[8px] hover:bg-[#f5f5f5]">
+      {children}
+    </button>
+  );
+}
+
+function Segment({ value, onChange, big }: { value: Filter; onChange: (f: Filter) => void; big?: boolean }) {
+  return (
+    <div role="tablist" className={clsx('flex rounded-[12px] border border-[#e4e4e4] bg-[#e4e4e4]/[.27] p-[2px]', big ? 'h-[40px]' : 'h-[40px]')}>
+      {(
+        [
+          ['ALL', 'All'],
+          ['ACTIVE', 'Active'],
+          ['PAUSED', 'Paused'],
+        ] as const
+      ).map(([v, l]) => (
+        <button key={v} role="tab" aria-selected={value === v} onClick={() => onChange(v)} className={clsx('rounded-[10px] px-[8px] text-[14px] text-black', value === v && 'bg-white')}>
+          {l}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Bar({ segs, base }: { segs: { r: Rule; amount: number; color: string }[]; base: number }) {
+  return (
+    <div className="flex h-[26px] overflow-hidden rounded-[8px] bg-[rgba(236,236,236,0.67)]" role="img" aria-label="How each salary is split">
+      {base > 0 &&
+        segs.map((s) => (
+          <div key={s.r.id} title={`${s.r.destinationName}: ${naira(s.amount)}`} className="h-full min-w-0 shrink" style={{ width: `${Math.min(100, (s.amount / base) * 100)}%`, backgroundColor: s.color, backgroundImage: 'url(/figma/r-stripe.svg)', backgroundSize: '228px 181px' }} />
+        ))}
+    </div>
+  );
+}
+
+function Legend({ segs }: { segs: { r: Rule; color: string }[] }) {
+  return (
+    <ul className="flex flex-wrap gap-x-[18px] gap-y-[6px] text-[14px] text-[#171918]">
+      {segs.map((s) => (
+        <li key={s.r.id} className="flex items-center gap-[8px]">
+          <span className="size-[10px] rounded-full" style={{ background: s.color }} /> {s.r.destinationName.replace(/ \((wallet|[^)]*)\)$/, '')}
+        </li>
+      ))}
+      <li className="flex items-center gap-[8px]">
+        <span className="size-[10px] rounded-full bg-[#d7d7d7]" /> Spend Balance
+      </li>
+    </ul>
+  );
+}
+
+function Allocation({ data }: { data: ReturnType<typeof useRules> }) {
+  return (
+    <div className="flex flex-col gap-[24px] rounded-[20px] p-[16px] md:gap-[34px] md:p-[30px]" style={{ background: 'linear-gradient(180deg,#eaf6ff,rgba(234,246,255,0))' }}>
+      <div className="flex flex-wrap items-center justify-between gap-[16px]">
+        <div className="flex flex-col gap-[6px]">
+          <span className="text-[12px] text-[#555653]">Monthly Salary Baseline</span>
+          <span className="text-[28px] font-medium text-[#171918] tabular-nums">{data.base ? naira(data.base) : 'No salary yet'}</span>
+        </div>
+        <div className="flex flex-wrap gap-x-[28px] gap-y-[12px]">
+          <div className="flex flex-col gap-[4px]">
+            <span className="text-[12px] text-[#555653]">Total Allocated</span>
+            <span className="text-[18px] font-medium text-[#171918] tabular-nums">{naira(data.total)}</span>
+          </div>
+          <div className="flex flex-col gap-[4px]">
+            <span className="text-[12px] text-[#555653]">Spend Account Remainder</span>
+            <span className="text-[18px] font-medium text-[#0f9523] tabular-nums">{naira(data.left)}</span>
+          </div>
+        </div>
+      </div>
+      <div className="flex flex-col gap-[8px]">
+        <p className="flex flex-wrap justify-between gap-x-[12px] text-[14px] text-[#696969]">
+          <span>
+            Allocation Progress:<span className="font-medium text-[#121212]">{data.pct}% of Salary</span>
+          </span>
+          <span>{naira(data.left)} unallocated</span>
+        </p>
+        <Bar segs={data.segs} base={data.base} />
+        <Legend segs={data.segs} />
+        {data.base > 0 && data.total > data.base && <p className="text-[12px] text-[#b54708]">Your active rules add up to more than your last salary. Lower-priority rules will be skipped.</p>}
+      </div>
+    </div>
+  );
+}
+
+
+
+// ---------------- create / edit ----------------
+
+const field = 'h-[60px] w-full rounded-[12px] border border-[#d0d5dd] bg-white px-[14px] text-[16px] text-[#101828] outline-none placeholder:text-[#667085] focus:border-[#33a7f5] disabled:bg-[#f9fafb]';
+const lbl = 'mb-[8px] block text-[14px] font-medium text-[#344054]';
+
+function RuleModal({ initial, preset, onClose, onSaved }: { initial?: Rule; preset?: { type: 'WALLET' | 'BENEFICIARY'; id: string }; onClose: () => void; onSaved: () => void }) {
+  const toast = useToast();
+  const { me } = useMe();
+  const f = useForm(ruleSchema);
+  const { data: wallets } = useSWR<Wallet[]>('/wallets', fetcher);
+  const { data: bens } = useSWR<Beneficiary[]>('/beneficiaries', fetcher);
+  const [v, setV] = useState({
+    name: initial?.name ?? '',
+    priority: String(initial?.priority ?? 1),
+    type: (initial?.destinationType ?? preset?.type ?? 'WALLET') as 'WALLET' | 'BENEFICIARY',
+    dest: initial?.destinationId ?? preset?.id ?? '',
+    method: (initial?.method ?? 'FIXED') as 'FIXED' | 'PERCENT',
+    amount: initial ? (initial.method === 'FIXED' ? String(initial.value / 100) : String(initial.value / 100)) : '',
+  });
+  const locked = initial?.status === 'ACTIVE';
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    addEventListener('keydown', k);
+    return () => removeEventListener('keydown', k);
+  }, [onClose]);
+  const options = v.type === 'WALLET' ? (wallets ?? []).map((w) => ({ id: w.id, label: `${w.name} (current bal: ${formatNaira(w.balanceKobo)})` })) : (bens ?? []).map((b) => ({ id: b.id, label: `${b.name} (${b.bankName} •••• ${b.accountNumber.slice(-4)})` }));
+  const verified = me.kycStatus === 'APPROVED';
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    const n = Number(v.amount.replace(/,/g, ''));
+    const value = Number.isFinite(n) ? Math.round(n * 100) : NaN;
+    const saved = await f.submit({ name: v.name.trim(), destinationType: v.type, destinationId: v.dest, method: v.method, value, priority: Number(v.priority) }, (d) =>
+      api<Rule>(initial ? `/rules/${initial.id}` : '/rules', { method: initial ? 'PATCH' : 'POST', body: d }),
+    );
+    if (!saved) return;
+    if (!initial && verified) {
+      try {
+        await api(`/rules/${saved.id}/activate`, { method: 'POST' });
+        toast('ok', 'Rule is active. It runs on your next salary.');
+      } catch (err) {
+        toast('bad', `Rule saved as a draft: ${errorMessage(err)}`);
+      }
+    } else toast('ok', initial ? 'Rule saved' : 'Rule saved as a draft. It can run once your identity is verified.');
+    onSaved();
+    onClose();
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 md:items-center" role="dialog" aria-modal aria-labelledby="rule-title" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <form noValidate onSubmit={save} className="flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[20px] bg-white md:w-[678px] md:rounded-[20px]">
+        <div className="relative px-[24px] pb-[20px] pt-[40px] text-center" style={{ background: 'linear-gradient(180deg,#f1f1f1,#fff)' }}>
+          <h2 id="rule-title" className="text-[24px] font-medium text-[#171918]">{initial ? 'Edit Split Rule' : 'Create Split Rule'}</h2>
+          <p className="mt-[6px] text-[14px] text-[#171918]">Configure automatic distribution of incoming funds according</p>
+          <button type="button" aria-label="Close" onClick={onClose} className="absolute right-[12px] top-[12px] flex size-[44px] items-center justify-center">
+            <Image src="/figma/x-close.svg" alt="" width={24} height={24} />
+          </button>
+        </div>
+        <div className="flex flex-col gap-[22px] overflow-y-auto px-[24px] pb-[24px]">
+          {f.error && <p role="alert" className="rounded-[12px] border border-[#fda29b] bg-[#fef3f2] px-[14px] py-[10px] text-[14px] text-[#b42318]">{f.error}</p>}
+          {locked && <p className="rounded-[12px] bg-[#eaf6ff] px-[14px] py-[10px] text-[14px] text-[#175cd3]">Pause this rule to change it.</p>}
+          <div className="grid gap-[20px] md:grid-cols-2">
+            <div>
+              <label className={lbl} htmlFor="r-name">Rule Name *</label>
+              <input id="r-name" className={field} placeholder="e.g Payment for gbese" maxLength={60} disabled={locked} value={v.name} onChange={(e) => (setV({ ...v, name: e.target.value }), f.clearField('name'))} aria-invalid={!!f.fieldErrors.name} />
+              {f.fieldErrors.name && <p className="mt-[6px] text-[14px] text-[#d92d20]">{f.fieldErrors.name}</p>}
+            </div>
+            <div>
+              <label className={lbl} htmlFor="r-pri">Priority</label>
+              <select id="r-pri" className={field} disabled={locked} value={v.priority} onChange={(e) => setV({ ...v, priority: e.target.value })}>
+                {Array.from({ length: 10 }, (_, i) => i + 1).map((p) => <option key={p} value={p}>{p}</option>)}
+              </select>
+              <p className="mt-[6px] text-[12px] text-[#667085]">1 runs first.</p>
+            </div>
+          </div>
+          <fieldset disabled={locked}>
+            <legend className={lbl}>Destination Type *</legend>
+            <div className="grid gap-[12px] md:grid-cols-2">
+              {(
+                [
+                  ['WALLET', 'Move to Wallet', 'Internal budget, savings account', '/figma/dest-wallet.svg'],
+                  ['BENEFICIARY', 'Send to Beneficiary', 'External bank payout', '/figma/dest-people.svg'],
+                ] as const
+              ).map(([t, title, sub, icon]) => (
+                <label key={t} className={clsx('flex min-h-[66px] cursor-pointer items-center gap-[12px] rounded-[12px] border px-[12px]', v.type === t ? 'border-black' : 'border-[#e4e4e4]')}>
+                  <input type="radio" name="type" className="sr-only" checked={v.type === t} onChange={() => setV({ ...v, type: t, dest: '' })} />
+                  <span className="flex size-[42px] shrink-0 items-center justify-center rounded-[8px] bg-[#f5f5f5]">
+                    <Image src={icon} alt="" width={24} height={24} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[14px] font-medium text-[#171918]">{title}</span>
+                    <span className="block truncate text-[13px] text-[#7c7c7c]">{sub}</span>
+                  </span>
+                  <Image src={v.type === t ? '/figma/radio-selected.svg' : '/figma/radio-on.svg'} alt="" width={24} height={24} className={clsx(v.type !== t && 'opacity-30')} />
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <div>
+            <label className={lbl} htmlFor="r-dest">{v.type === 'WALLET' ? 'Select Wallet *' : 'Select Beneficiary *'}</label>
+            {options.length || !(v.type === 'WALLET' ? wallets : bens) ? (
+              <select id="r-dest" className={field} disabled={locked} value={v.dest} onChange={(e) => (setV({ ...v, dest: e.target.value }), f.clearField('destinationId'))} aria-invalid={!!f.fieldErrors.destinationId}>
+                <option value="">{v.type === 'WALLET' ? 'Choose a wallet' : 'Choose a beneficiary'}</option>
+                {options.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+              </select>
+            ) : (
+              <p className="rounded-[12px] border border-dashed border-[#d0d5dd] p-[14px] text-[14px] text-[#555653]">
+                No {v.type === 'WALLET' ? 'wallets' : 'beneficiaries'} yet.{' '}
+                <Link className="text-[#33a7f5] underline" href={v.type === 'WALLET' ? '/destinations?new=wallet' : '/destinations?tab=beneficiary&new=beneficiary'}>
+                  {v.type === 'WALLET' ? 'Create a wallet' : 'Add a beneficiary'}
+                </Link>{' '}
+                first.
+              </p>
+            )}
+            {f.fieldErrors.destinationId && <p className="mt-[6px] text-[14px] text-[#d92d20]">{f.fieldErrors.destinationId}</p>}
+          </div>
+          <div>
+            <span className={lbl}>Allocation Method &amp; Value *</span>
+            <div role="tablist" className="mb-[8px] inline-flex rounded-[10px] bg-[#f9f9f9] p-[4px]">
+              {(
+                [
+                  ['FIXED', 'Fix Amount (₦)'],
+                  ['PERCENT', 'Percentage (%)'],
+                ] as const
+              ).map(([m, l]) => (
+                <button key={m} type="button" role="tab" aria-selected={v.method === m} disabled={locked} onClick={() => setV({ ...v, method: m, amount: '' })} className={clsx('h-[36px] rounded-[8px] px-[10px] text-[14px]', v.method === m ? 'bg-[#ededed] font-medium text-[#171918]' : 'text-[#7c7c7c]')}>
+                  {l}
+                </button>
+              ))}
+            </div>
+            <input className={field} disabled={locked} inputMode="decimal" maxLength={v.method === 'FIXED' ? 14 : 6} placeholder={v.method === 'FIXED' ? 'e.g ₦30,000' : 'e.g 10'} aria-label={v.method === 'FIXED' ? 'Amount in naira' : 'Percentage of salary'} value={v.amount} onChange={(e) => (setV({ ...v, amount: e.target.value.replace(/[^\d.,]/g, '') }), f.clearField('value'))} aria-invalid={!!f.fieldErrors.value} />
+            {f.fieldErrors.value && <p className="mt-[6px] text-[14px] text-[#d92d20]">{f.fieldErrors.value === 'Required' || f.fieldErrors.value.startsWith('Expected') ? 'Enter an amount' : f.fieldErrors.value}</p>}
+          </div>
+        </div>
+        <div className="border-t border-[#e4e4e4] px-[24px] py-[24px]">
+          <button type="submit" disabled={f.busy || locked} className="flex h-[60px] w-full items-center justify-center rounded-[12px] bg-[#33a7f5] text-[16px] font-medium text-white disabled:opacity-60">
+            {f.busy ? 'Saving…' : initial ? 'Save Changes' : verified ? 'Activate Split Rule' : 'Save Split Rule'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function Retry({ msg, retry }: { msg: string; retry: () => void }) {
+  return (
+    <div className="flex flex-col items-center gap-[8px] px-[16px] py-[40px] text-center text-[14px]">
+      <p>{msg}</p>
+      <button onClick={retry} className="h-[44px] rounded-[12px] border border-[#e4e4e4] bg-white px-[16px]">
+        Try again
+      </button>
+    </div>
+  );
+}
+

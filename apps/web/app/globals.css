@@ -1,0 +1,100 @@
+@import 'tailwindcss';
+@custom-variant desk (@media (min-width: 1024px) and (orientation: landscape));
+
+/* PaySplit design tokens aligned with the Figma system */
+:root {
+  --bg: #f5f8fc;
+  --surface: #ffffff;
+  --surface-2: #f1f5f9;
+  --border: #e2e8f0;
+  --text: #0f172a;
+  --muted: #64748b;
+  --accent: #2ea3f2;
+  --accent-strong: #1285d4;
+  --accent-soft: #e6f4fe;
+  --ok: #16a34a;
+  --ok-soft: #e7f6ec;
+  --warn: #d97706;
+  --warn-soft: #fdf3e2;
+  --bad: #dc2626;
+  --bad-soft: #fde8e8;
+  --info: #2563eb;
+  --hero: radial-gradient(120% 140% at 70% 10%, #0f2a44 0%, #050b14 55%, #000000 100%);
+  --card-shadow: 0 1px 2px 0 rgb(15 23 42 / 0.04);
+  --ctl-h: 2.75rem;
+  --radius: 1rem;
+  color-scheme: light;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-line: var(--border);
+  --color-ink: var(--text);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-soft: var(--accent-soft);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-arimo: var(--font-arimo), Arial, sans-serif;
+  --font-poppins: var(--font-poppins), ui-sans-serif, sans-serif;
+  --font-dm: var(--font-dm-sans), ui-sans-serif, sans-serif;
+}
+
+html,
+body {
+  background: var(--bg);
+  color: var(--text);
+}
+
+body {
+  font-feature-settings: 'tnum' 1;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+@media (max-width: 699px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+.skeleton {
+  background: linear-gradient(90deg, var(--surface-2) 25%, var(--border) 50%, var(--surface-2) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.2s infinite;
+}
+
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+dialog::backdrop {
+  background: rgb(2 6 23 / 0.55);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+  }
+}
