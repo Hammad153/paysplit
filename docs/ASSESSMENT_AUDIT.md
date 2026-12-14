@@ -43,10 +43,10 @@ Coverage was not measured: no coverage tool is configured, so the 80% target is 
 | Argon2 password hashing, AES-256-GCM for ID numbers | Implemented, **unverified** beyond unit coverage | `crypto.ts` |
 | BVN/NIN lookup and liveness via Dojah | **Not verified live** | `dojah.provider.ts` has only mocked unit tests |
 | Paystack dedicated-account provisioning and funding | **Not verified live** | no sandbox run |
-| Real email delivery (Resend) | **Not verified live** | |
-| BullMQ scheduling and recovery | Partly verified: jobs run **inline** in tests, so the real worker, schedulers and retries are untested | `jobs.service.ts` |
-| Receipts and statements (PDF/CSV) | Implemented, **unverified** | no tests found |
-| Responsive UI, accessibility | **Unverified**: no browser run in this audit | README claims 390/768/1280 testing |
+| Real email delivery (SMTP / Resend) | **Not verified live**; SMTP adapter implemented, config validated | `env.spec.ts` |
+| BullMQ scheduling and recovery | **Verified** with a real worker against Redis | `test/queue.e2e.ts`, `event-recovery.e2e.ts` |
+| Receipts and statements (PDF/CSV) | **Verified** locally | `statements.e2e`; Playwright downloads a CSV, a PDF and a receipt |
+| Responsive UI | **Verified** for the covered flows at 390, 768 and 1440 px (no horizontal overflow, flows complete) | Playwright, 15/15. Accessibility was not audited with axe or a screen reader; fidelity to Figma is unchecked |
 | Admin console | Partly verified (admin-ops e2e) | |
 
 ## 3b. Official requirement matrix (PRD v1.2, FR-01 to FR-33)
