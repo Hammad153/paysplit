@@ -1,6 +1,6 @@
 # PaySplit — Tool-Choice Writeup
 
-> Status: sections 1–4 describe tools that are in the code and were exercised locally (typecheck, build, tests against PostgreSQL and Redis in Docker). Third-party providers (Paystack, Dojah, Resend) are integrated but **not yet validated against live sandboxes**, and the hosting platforms in section 5 are the intended targets: **nothing is deployed yet**. See `docs/PRODUCTION_VERIFICATION.md` for what has actually been checked. The codebase started from a reference implementation; see `docs/CONTRIBUTIONS.md`.
+> Status: sections 1–4 describe tools that are in the code and were exercised locally (typecheck, build, tests against PostgreSQL and Redis in Docker). Third-party providers (Paystack, Dojah, SMTP/Resend) are integrated but **not yet validated against live sandboxes**, and the hosting platforms in section 5 are the intended targets: **nothing is deployed yet**. See `docs/PRODUCTION_VERIFICATION.md` for what has actually been checked. The codebase started from a reference implementation; see `docs/CONTRIBUTIONS.md`.
 
 This document explains the languages, frameworks, data stores, third-party sandboxes, and hosting platforms chosen for PaySplit, along with the reasoning and trade-offs for each.
 
@@ -23,7 +23,7 @@ This document explains the languages, frameworks, data stores, third-party sandb
 ## 3. Frontend Architecture
 
 - **Next.js 15 (App Router) + React 19 + Tailwind CSS 4:**
-  App Router enables server-side proxying (`/api/*`) so the browser never directly handles or stores raw API session tokens—sessions stay in `httpOnly` cookies (`ps_session`). Tailwind CSS 4 allows rapid, consistent implementation of the Figma design system with minimal CSS overhead.
+  App Router enables server-side proxying (`/api/*`) so the browser never directly handles or stores raw API session tokens—sessions stay in `httpOnly` cookies (`ps_session`). Fonts are self-hosted (OFL) so builds do not depend on Google Fonts. Tailwind CSS 4 allows rapid, consistent implementation of the Figma design system with minimal CSS overhead.
 - **SWR + Recharts + Lucide React:**
   SWR handles client-side data fetching, caching, and revalidation cleanly; Recharts powers dashboard/admin visualizations; Lucide React provides crisp, lightweight iconography.
 
@@ -35,14 +35,16 @@ All third-party integrations sit behind provider-agnostic interfaces in `apps/ap
   Supports Nigerian Dedicated Virtual Accounts (DVAs) for salary collection, bank account resolution, transfer recipients, outbound transfers, and HMAC-SHA512 signed webhooks—with a free test sandbox that requires no real money movement.
 - **KYC — Dojah (Sandbox):**
   Provides Nigerian BVN/NIN identity lookup plus selfie liveness and face-match APIs in a free sandbox (`sandbox.dojah.io`), matching the regional Nigerian KYC requirement.
-- **Transactional Email — Resend (Free Tier):**
-  Simple REST/SDK integration for verification codes, password resets, split/transfer receipts, and monthly summaries, with a free developer tier and a `log` fallback locally.
+- **Transactional Email — SMTP (ZeptoMail) or Resend:**
+  The mail port has an SMTP adapter (nodemailer) so the assessor-provided ZeptoMail relay can be used purely through environment variables, plus a Resend adapter and a `log` fallback locally. Verification codes, password resets, receipts and summaries go through it. No credentials live in the repository.
 - **Security & Observability:**
   - **Argon2 (`@node-rs/argon2`)** for password hashing and **AES-256-GCM** (`DATA_ENCRYPTION_KEY`) for encrypting sensitive identity numbers at rest.
   - **Helmet + CSRF header (`X-Requested-With: paysplit`) + `@nestjs/throttler`** for transport, CSRF, and abuse protection.
   - **PDFKit** for server-generated transaction receipts and account statements (`csv` / `pdf`) without heavy headless-browser dependencies.
   - **Pino (`nestjs-pino`) + Sentry (`@sentry/nestjs`)** for structured JSON logging and error tracking.
-- **Testing — Vitest (3.2) + Supertest:**
+- **Testing — Vitest (3.2), Supertest, Playwright:**
+  Playwright drives the real UI at 390, 768 and 1440 px against a locally built API and web app with local adapters; ESLint and Prettier config plus a GitHub Actions workflow run typecheck, lint, tests and build.
+  
   Fast TypeScript execution for both unit tests (allocation math, transfer references, webhook verification, env validation) and e2e tests against a real PostgreSQL instance.
 
 ## 5. Hosting (intended targets, free tiers; not yet deployed)

@@ -21,7 +21,18 @@ Git history has not been rewritten. The baseline commit above is unchanged and e
 | `feat: live allocation preview in the split-rule form` | `previewRule` in `@paysplit/contracts`, shared rounding with the server; warning line in the rule modal; the web app's duplicate percentage formula now uses `percentOf` | `packages/contracts/src/rule-preview.test.ts` (9 tests) |
 | `docs: ...` | `docs/ASSESSMENT_AUDIT.md`, this file, production verification record, README and tool-choice corrections | |
 
-Everything else (ledger, split engine, providers, auth, admin console, UI) is unchanged from the starting codebase.
+Later commits on the same branch (`git log cea3ab7..HEAD` is the authoritative list):
+
+| Area | Change |
+|---|---|
+| Recovery and correctness | event sweep, idempotency recovery, assignment race, stable event keys, ledger safe-integer check |
+| Sandbox safety | live keys refused, deployed environments require sandbox settings, SMTP adapter, log and Sentry scrubbing |
+| Real queue test | BullMQ and Redis integration suite, fail-fast producer during a Redis outage |
+| Product | statement totals and filters, masked beneficiary numbers with audited reveal, salary-cycle status, plan preview, receipts only for successful transfers, richer split history, password at registration (FR-01), wallet description, Draft rule filter |
+| Tooling | ESLint, Prettier config, coverage, CI workflow, Render and Vercel config, Playwright acceptance tests, self-hosted fonts |
+| Docs | requirement matrix, provider assessment, owner setup, deployment, production verification |
+
+Everything else (ledger, split engine, auth core, admin console, most of the UI) is from the starting codebase.
 
 ## What is not yet done
 

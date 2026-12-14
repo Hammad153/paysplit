@@ -67,8 +67,7 @@ jobs:
         env:
           API_URL: http://localhost:4100
 
-  # LATER: browser end-to-end tests. Each step below is skipped until apps/web/playwright.config.ts exists.
-  # (hashFiles is not available in a job-level `if`, so the guard is evaluated per step after checkout.)
+  # Browser acceptance (Playwright, 390 / 768 / 1440 px) against local adapters: no provider credentials are used.
   e2e-web:
     needs: verify
     runs-on: ubuntu-latest
@@ -97,23 +96,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
-        if: ${{ hashFiles('apps/web/playwright.config.ts') != '' }}
       - uses: actions/setup-node@v4
-        if: ${{ hashFiles('apps/web/playwright.config.ts') != '' }}
         with:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-        if: ${{ hashFiles('apps/web/playwright.config.ts') != '' }}
       - run: pnpm --filter @paysplit/web exec playwright install --with-deps chromium
-        if: ${{ hashFiles('apps/web/playwright.config.ts') != '' }}
       - name: Playwright
-        if: ${{ hashFiles('apps/web/playwright.config.ts') != '' }}
         run: pnpm --filter @paysplit/web exec playwright test
         env:
           CI: 'true'
       - uses: actions/upload-artifact@v4
-        if: ${{ failure() && hashFiles('apps/web/playwright.config.ts') != '' }}
+        if: ${{ failure() }}
         with:
           name: playwright-report
           path: apps/web/playwright-report

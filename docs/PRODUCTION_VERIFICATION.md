@@ -2,14 +2,19 @@
 
 Status: **not yet performed.** No provider credentials or hosting accounts were available when this was written. Nothing below is claimed as passed. Fill in each row with the real outcome, date and evidence (screenshot, log line, dashboard reference) as the checks are run. Never paste keys.
 
-## Verified locally (2026-12-14)
+## Verified locally (2026-12-14, local adapters only)
 
 | Check | Result |
 |---|---|
 | `pnpm typecheck` | 4/4 tasks successful |
-| `pnpm build` (after audit changes) | 3/3 tasks successful, exit 0 |
-| API + contracts tests against local PostgreSQL 16 / Redis 7 | API 86/86, contracts 48/48 |
-| Migrations from empty database | exercised by `test/schema.e2e.ts` |
+| `pnpm lint` | 0 errors, 6 warnings |
+| API tests against local PostgreSQL 16 / Redis 7 (real BullMQ worker included) | all passing (135 passed, 1 opt-in skipped) |
+| Contracts tests | 58 passed |
+| Playwright, Chromium at 390 / 768 / 1440 px | 15 of 15 passed |
+| API coverage | 71.3% lines, 81.0% branches |
+| Migrations from empty database | exercised by `test/schema.e2e.ts` and the browser run |
+
+None of these touch a live provider. CI (`.github/workflows/ci.yml`) and the Render and Vercel configs have **never been run**.
 
 ## To verify on the submitter's own accounts
 
@@ -18,7 +23,7 @@ Status: **not yet performed.** No provider credentials or hosting accounts were 
 | Web production build on Vercel | | | |
 | API starts on Render, migrations run (`node dist/migrate.js && node dist/main.js`) | | | |
 | Neon PostgreSQL and managed Redis reachable (`/health`) | | | |
-| Sign-up, email verification (Resend), login | | | |
+| Sign-up, email verification (ZeptoMail SMTP or Resend), login | | | |
 | BVN/NIN lookup via Dojah sandbox | | | |
 | Selfie liveness via Dojah sandbox | | | |
 | Paystack dedicated account provisioned | | | |
@@ -33,3 +38,5 @@ Status: **not yet performed.** No provider credentials or hosting accounts were 
 | Worker restart: pending transfer is reconciled | | | |
 
 Known sandbox caveats to record when testing: Paystack transfers fail if OTP is enabled on the integration (the adapter reports this), and test-mode dedicated accounts may need Paystack-side enablement.
+
+Unconfirmed assumptions to settle on the first live run (see `docs/PAYMENT_PROVIDER_ASSESSMENT.md`): whether a Paystack demo-bank pay-in into a test dedicated account fires `charge.success`, whether dedicated-account assignment accepts `test-bank`, and whether test transfers emit `transfer.*` webhooks. If the pay-in does not deliver a webhook, a signed replay would be a weaker demonstration and must be described as such.

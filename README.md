@@ -34,7 +34,7 @@ Split Engine (priority order) ──► Wallet Credit (double-entry ledger)
   - Outbound transfers use unique lowercase references (`ps-<run>-<pos>-<ts>`).
   - Manual `POST /splits/run-now` and `POST /wallets/:id/withdraw` require an `Idempotency-Key` claimed in PostgreSQL prior to execution.
 - **Safe Timeout & Failure Handling:** Unconfirmed transfers stay `UNCONFIRMED` and are reconciled against the provider before any retry or refund. Failed or reversed payouts automatically credit funds back to the salary account.
-- **Provider-Agnostic Ports (`apps/api/src/providers/ports.ts`):** Payments, KYC, and email sit behind clean interfaces (`Paystack`, `Dojah`, `Resend` in production; `noop`/`log` adapters locally). Startup config validation rejects `noop`/`log` adapters in production.
+- **Provider-Agnostic Ports (`apps/api/src/providers/ports.ts`):** Payments, KYC, and email sit behind clean interfaces (`Paystack`, `Dojah`, and SMTP such as ZeptoMail or Resend when deployed; `noop`/`log` adapters locally). Startup config validation rejects `noop`/`log` adapters in production.
 - **Session Security:** Browser requests proxy through Next.js `/api/*` using an `httpOnly` cookie (`ps_session`) and CSRF header (`X-Requested-With: paysplit`), backed by server-side session rows checked on every request.
 
 ## Monorepo Structure
@@ -50,7 +50,7 @@ apps/api            NestJS 11, TypeORM, BullMQ, PostgreSQL, Redis
   src/providers     Paystack, Dojah, Resend, and noop/log adapters
   test/             End-to-end tests against PostgreSQL
 apps/web            Next.js 15 (App Router), React 19, Tailwind CSS 4
-  e2e/              Route and HTTP smoke checks
+  e2e/              Route smoke check; e2e/browser = Playwright acceptance tests
 packages/contracts  Shared Zod schemas, enums, date helpers, and kobo math
 ```
 
@@ -93,19 +93,40 @@ Prerequisites: **Node.js 22+**, **pnpm 10**, and **Docker**.
    - Web app: `http://localhost:3100`
    - API server: `http://localhost:4100` (Swagger UI at `/docs`)
 
+## Screenshots
+
+Captured from the running app with local adapters (no live provider) by `apps/web/e2e/browser/screenshots.spec.ts` (`SCREENSHOTS=1 pnpm --filter @paysplit/web exec playwright test --project=desktop-1440 screenshots`).
+
+| Dashboard | Split rules with plan preview |
+|---|---|
+| ![Dashboard](docs/screenshots/dashboard.png) | ![Split rules](docs/screenshots/rules.png) |
+| **Transactions with totals and statements** | **Split history** |
+| ![Transactions](docs/screenshots/transactions.png) | ![Splits](docs/screenshots/splits.png) |
+
 ## Verification & Tests
 
 ```bash
-pnpm typecheck
-pnpm test
+pnpm typecheck && pnpm lint && pnpm test && pnpm build
+pnpm --filter @paysplit/web exec playwright test      # browser acceptance, needs Postgres 55440 and Redis 6390
+pnpm --filter @paysplit/api test:coverage
 ```
 
-- **Contracts (`packages/contracts`):** Vitest unit tests for kobo arithmetic, phone/calendar validation, and Zod schemas.
-- **API (`apps/api`):** Vitest unit specs (allocation engine, transfer references, session handling, admin filters, Dojah adapter, avatar validation, proxy IP) plus PostgreSQL-backed e2e suites covering duplicate/concurrent webhooks, split run uniqueness, idempotency replay, ledger invariants, transfer outcomes, concurrent wallet withdrawals, KYC gating, and schema-migration parity.
-- **Recovery (`apps/api/test/recovery.e2e.ts`):** stranded payouts are reconciled; a webhook stored but never queued is processed on redelivery.
-- **Web (`apps/web`):** `e2e/smoke.mjs` only checks that route files exist (and probes a running server if one is up). It is not a browser test.
+Last local run (2026-12-14; see `docs/ASSESSMENT_AUDIT.md` for the requirement matrix):
 
-Last recorded local results: typecheck 4/4, API 86/86, contracts 48/48 (see `docs/ASSESSMENT_AUDIT.md`). Jobs run inline in tests, so the real BullMQ worker is not covered, and coverage is not measured.
+| Check | Result |
+|---|---|
+| Typecheck | 4/4 tasks |
+| Lint | 0 errors, 6 warnings |
+| API tests (Postgres 16 + Redis 7 in Docker) | 24+ files, all passing; one opt-in Redis-outage test is skipped unless `REDIS_CONTAINER` is set |
+| Contracts tests | 58 passed |
+| Browser acceptance (Chromium; 390, 768 and 1440 px) | 15 of 15 passed: sign-up with password, verification, sign-in and route protection, wallet/rules/preview, automatic split, transactions, filters, statements, receipts, cross-user isolation |
+| API coverage (v8) | 71.3% lines, 81.0% branches, 73.2% functions. Lowest areas are the provider HTTP adapters (mocked-fetch tests only), `bootstrap.ts` and `migrate.ts` |
+
+What the tests do and do not prove:
+
+- The API e2e suites run the real app against real Postgres and Redis, including a real BullMQ worker (`test/queue.e2e.ts`). Payment and KYC providers are **fake or noop adapters**; adapter tests use a mocked `fetch`. None of this proves behaviour against the live Paystack or Dojah sandboxes (`docs/PRODUCTION_VERIFICATION.md`).
+- The browser suite runs with `DISABLE_RATE_LIMIT=true` because every test shares one client address. The API refuses that setting in staging and production, and rate limiting is exercised separately in the API suite.
+- The admin "test pay-in" credits the user through our own event pipeline (`ADMIN_TEST`); it is not a payment made through Paystack, and it does not count toward admin statistics.
 
 ## Deployment
 
@@ -120,9 +141,9 @@ Configure your Paystack webhook URL to `<api-url>/webhooks/payments/paystack` (o
 
 ## Status, audit and known limitations
 
-- Audit and open items: [docs/ASSESSMENT_AUDIT.md](docs/ASSESSMENT_AUDIT.md). Provider/deployment checks: [docs/PRODUCTION_VERIFICATION.md](docs/PRODUCTION_VERIFICATION.md) (not yet run on live sandboxes). Origin and changes: [docs/CONTRIBUTIONS.md](docs/CONTRIBUTIONS.md). Demo: [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md).
-- Live demo links: none yet.
-- The README previously claimed responsive testing at three widths; that has not been re-verified in this audit.
+- Requirement matrix (PRD FR-01 to FR-33, with gaps) and defects: [docs/ASSESSMENT_AUDIT.md](docs/ASSESSMENT_AUDIT.md). Provider and deployment checks: [docs/PRODUCTION_VERIFICATION.md](docs/PRODUCTION_VERIFICATION.md) (**not yet run against live sandboxes**). Provider choice: [docs/PAYMENT_PROVIDER_ASSESSMENT.md](docs/PAYMENT_PROVIDER_ASSESSMENT.md). Setup the owner must do: [docs/OWNER_SETUP.md](docs/OWNER_SETUP.md). Deployment: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Origin and changes: [docs/CONTRIBUTIONS.md](docs/CONTRIBUTIONS.md). Demo: [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md).
+- Live demo links: none yet; nothing is deployed.
+- Known gaps: Nigeria only (no international KYC), verification by emailed code only, one email on/off notification switch, no per-rule execution history page, no admin audit-log viewer. The Figma file could not be fetched, so visual fidelity to it is unchecked.
 
 ## Scope & Sandbox Notes
 
