@@ -59,6 +59,10 @@ export class EventsService implements OnModuleInit {
     if (id) await this.jobs.enqueue(JOB.processEvent, { eventId: id }, { jobId: `evt:${id}` });
     else {
       const existing = await this.tx.manager.getRepository(ProviderEvent).findOneByOrFail({ provider, eventKey });
+      // A redelivery of an event we stored but never finished (queue was down, worker crashed): process it now.
+      // process() claims the event atomically, so a second job for an event that is already done is a no-op.
+      if (!existing.processedAt)
+        await this.jobs.enqueue(JOB.processEvent, { eventId: existing.id }, { jobId: `evt:${existing.id}:redelivery:${Date.now()}` });
       return existing.id;
     }
     return id;

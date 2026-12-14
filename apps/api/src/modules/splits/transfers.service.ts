@@ -1,6 +1,6 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { formatNaira } from '@paysplit/contracts';
-import { In, LessThan } from 'typeorm';
+import { In, IsNull, LessThan } from 'typeorm';
 import { returnedRows } from '../../common/pagination';
 import { JOB, JobsService } from '../../core/jobs.service';
 import { LedgerService } from '../../core/ledger.service';
@@ -47,7 +47,7 @@ export class TransfersService implements OnModuleInit {
       return;
     }
     const claimed = await this.tx.manager.query(
-      `UPDATE transfers SET status = 'PROCESSING', attempts = attempts + 1, updated_at = now() WHERE id = $1 AND status = 'PENDING' RETURNING id`,
+      `UPDATE transfers SET status = 'PROCESSING', attempts = attempts + 1, next_check_at = now() + interval '2 minutes', updated_at = now() WHERE id = $1 AND status = 'PENDING' RETURNING id`,
       [transferId],
     );
     if (!returnedRows(claimed).length) return;
@@ -169,6 +169,8 @@ export class TransfersService implements OnModuleInit {
     const due = await this.tx.manager.getRepository(Transfer).find({
       where: [
         { status: In(['PROCESSING', 'UNCONFIRMED']), nextCheckAt: LessThan(new Date()) },
+        // Claimed by a worker that died before recording any outcome (or rows from before next_check_at was set on claim).
+        { status: 'PROCESSING', nextCheckAt: IsNull(), updatedAt: LessThan(new Date(Date.now() - 5 * 60_000)) },
         { status: 'PENDING', createdAt: LessThan(new Date(Date.now() - 5 * 60_000)) },
       ],
       take: 100,
