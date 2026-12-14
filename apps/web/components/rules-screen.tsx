@@ -1,5 +1,5 @@
 'use client';
-import { formatNaira, ruleSchema } from '@paysplit/contracts';
+import { formatNaira, percentOf, previewRule, ruleSchema } from '@paysplit/contracts';
 import clsx from 'clsx';
 import { Play } from 'lucide-react';
 import Image from 'next/image';
@@ -25,7 +25,7 @@ const created = (iso: string) => {
 };
 /** Segment colours in board order; repeat when there are more rules. */
 const SEG = ['#33a7f5', '#33f5f1', '#121212', '#0c466d', '#0f3795', '#33a7f5'];
-const planned = (r: Rule, base: number) => (r.method === 'FIXED' ? r.value : Math.floor((base * r.value) / 10_000));
+const planned = (r: Rule, base: number) => (r.method === 'FIXED' ? r.value : percentOf(base, r.value));
 const byFilter = (r: Rule, f: Filter) => f === 'ALL' || (f === 'ACTIVE' ? r.status === 'ACTIVE' : r.status !== 'ACTIVE');
 
 function useRules() {
@@ -287,6 +287,14 @@ function RuleModal({ initial, preset, onClose, onSaved }: { initial?: Rule; pres
     amount: initial ? (initial.method === 'FIXED' ? String(initial.value / 100) : String(initial.value / 100)) : '',
   });
   const locked = initial?.status === 'ACTIVE';
+  const { data: allRules } = useSWR<R[]>('/rules', fetcher);
+  const { data: dash } = useSWR<{ lastSalaryKobo: number }>('/dashboard', fetcher);
+  const draftValue = Math.round(Number(v.amount.replace(/,/g, '')) * 100);
+  const preview = previewRule(
+    dash?.lastSalaryKobo ?? 0,
+    (allRules ?? []).filter((r) => r.status === 'ACTIVE'),
+    { id: initial?.id, method: v.method, value: draftValue, priority: Number(v.priority), createdAt: initial?.createdAt },
+  );
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     addEventListener('keydown', k);
@@ -400,6 +408,7 @@ function RuleModal({ initial, preset, onClose, onSaved }: { initial?: Rule; pres
             <input className={field} disabled={locked} inputMode="decimal" maxLength={v.method === 'FIXED' ? 14 : 6} placeholder={v.method === 'FIXED' ? 'e.g ₦30,000' : 'e.g 10'} aria-label={v.method === 'FIXED' ? 'Amount in naira' : 'Percentage of salary'} value={v.amount} onChange={(e) => (setV({ ...v, amount: e.target.value.replace(/[^\d.,]/g, '') }), f.clearField('value'))} aria-invalid={!!f.fieldErrors.value} />
             {f.fieldErrors.value && <p className="mt-[6px] text-[14px] text-[#d92d20]">{f.fieldErrors.value === 'Required' || f.fieldErrors.value.startsWith('Expected') ? 'Enter an amount' : f.fieldErrors.value}</p>}
           </div>
+          <PreviewNote preview={preview} salary={dash?.lastSalaryKobo ?? 0} />
         </div>
         <div className="border-t border-[#e4e4e4] px-[24px] py-[24px]">
           <button type="submit" disabled={f.busy || locked} className="flex h-[60px] w-full items-center justify-center rounded-[12px] bg-[#33a7f5] text-[16px] font-medium text-white disabled:opacity-60">
@@ -408,6 +417,22 @@ function RuleModal({ initial, preset, onClose, onSaved }: { initial?: Rule; pres
         </div>
       </form>
     </div>
+  );
+}
+
+function PreviewNote({ preview, salary }: { preview: ReturnType<typeof previewRule>; salary: number }) {
+  if (preview.status === 'INCOMPLETE') return <p className="sr-only" aria-live="polite" />;
+  const warn = preview.status === 'EXCEEDS_REMAINING' || preview.status === 'OVER_100_PERCENT';
+  let text: string;
+  if (preview.status === 'NO_BASELINE') text = 'No salary has arrived yet, so there is nothing to preview. Percentages and amounts apply from your next salary.';
+  else if (preview.status === 'OVER_100_PERCENT') text = `Your active percentage rules would add up to ${(preview.totalPercentBps / 100).toLocaleString('en-NG', { maximumFractionDigits: 2 })}% of your salary. Keep the total at 100% or less.`;
+  else if (preview.status === 'EXCEEDS_REMAINING') text = `On your last salary of ${naira(salary)}, only ${naira(preview.remainingBeforeKobo)} is left when this rule runs, so it would be skipped (short by ${naira(preview.shortfallKobo)}). Raise its priority or lower the amount.`;
+  else text = `On your last salary of ${naira(salary)}, this rule moves ${naira(preview.amountKobo)} and leaves ${naira(preview.remainingAfterKobo)} for the rules after it and your salary account.`;
+  return (
+    <p aria-live="polite" role="status" className={clsx('rounded-[12px] px-[14px] py-[10px] text-[14px]', warn ? 'bg-[#fffaeb] text-[#b54708]' : 'bg-[#eaf6ff] text-[#175cd3]')}>
+      {warn && <span className="font-medium">Heads up: </span>}
+      {text}
+    </p>
   );
 }
 
