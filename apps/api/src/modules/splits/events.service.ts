@@ -88,16 +88,27 @@ export class EventsService implements OnModuleInit {
       .returning(['id'])
       .execute();
     const id: string | undefined = res.raw?.[0]?.id;
-    if (id) await this.jobs.enqueue(JOB.processEvent, { eventId: id }, { jobId: `evt:${id}` });
+    if (id) await this.enqueueProcessing(id, `evt:${id}`);
     else {
       const existing = await this.tx.manager.getRepository(ProviderEvent).findOneByOrFail({ provider, eventKey });
       // A redelivery of an event we stored but never finished (queue was down, worker crashed): process it now.
       // process() claims the event atomically, so a second job for an event that is already done is a no-op.
-      if (!existing.processedAt)
-        await this.jobs.enqueue(JOB.processEvent, { eventId: existing.id }, { jobId: `evt:${existing.id}:redelivery:${Date.now()}` });
+      if (!existing.processedAt) await this.enqueueProcessing(existing.id, `evt:${existing.id}:redelivery:${Date.now()}`);
       return existing.id;
     }
     return id;
+  }
+
+  /**
+   * The event is already stored, so a queue failure must not fail the webhook: acknowledging it is safe
+   * because the recovery sweep processes stored events that never finished.
+   */
+  private async enqueueProcessing(eventId: string, jobId: string) {
+    try {
+      await this.jobs.enqueue(JOB.processEvent, { eventId }, { jobId });
+    } catch (err) {
+      this.logger.warn(`event ${eventId} stored but not processed yet (${err instanceof Error ? err.message : err}); the sweep will retry`);
+    }
   }
 
   private normalise(e: ProviderEvent): NormalisedEvent {

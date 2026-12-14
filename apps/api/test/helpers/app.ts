@@ -7,7 +7,7 @@ import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../../src/app.module';
-import { loadEnv, type Env } from '../../src/config/env';
+import { ENV, loadEnv, type Env } from '../../src/config/env';
 import { dataSourceOptions } from '../../src/database/data-source';
 import { CollectionAccount, User } from '../../src/entities';
 import { AuthService } from '../../src/modules/auth/auth.service';
@@ -23,12 +23,26 @@ export const WEBHOOK_SECRET = `sk_test_e2e_${randomBytes(24).toString('hex')}`;
  * verifyWebhook/parseWebhook run on the raw bytes; every outbound Paystack call is replaced by
  * FakePaystackProvider below, so nothing leaves the machine. APP_ENV=test makes jobs run inline (no worker).
  */
-export function testEnv(): Record<string, string> {
+export interface BootOptions {
+  /**
+   * Use the real BullMQ queue and worker (against an isolated Redis database) instead of inline job execution.
+   * Runs as APP_ENV=local, the only mode other than test where local adapters are allowed.
+   */
+  realQueue?: boolean;
+  /** With realQueue: start the worker (default) or only the producer side. */
+  runJobs?: boolean;
+  /** Migrate and empty the database first (default). Pass false to attach a second app to existing data. */
+  prepare?: boolean;
+}
+
+export const QUEUE_REDIS_URL = 'redis://localhost:6390/5';
+
+export function testEnv(options: BootOptions = {}): Record<string, string> {
   return {
-    APP_ENV: 'test',
+    APP_ENV: options.realQueue ? 'local' : 'test',
     DATABASE_URL: TEST_DB_URL,
     DATABASE_SSL: 'false',
-    REDIS_URL: 'redis://localhost:6390',
+    REDIS_URL: options.realQueue ? QUEUE_REDIS_URL : 'redis://localhost:6390',
     WEB_ORIGIN: 'http://localhost:3100',
     SESSION_SECRET: randomBytes(32).toString('hex'),
     DATA_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
@@ -36,7 +50,7 @@ export function testEnv(): Record<string, string> {
     PAYSTACK_SECRET_KEY: WEBHOOK_SECRET,
     KYC_PROVIDER: 'noop',
     MAIL_PROVIDER: 'log',
-    RUN_JOBS: 'false',
+    RUN_JOBS: options.realQueue && options.runJobs !== false ? 'true' : 'false',
   };
 }
 
@@ -104,15 +118,19 @@ export interface Harness {
 }
 
 /** Boots the real AppModule (all modules, guards, filters, TypeORM, ledger) with only the payment adapter swapped. */
-export async function bootApp(): Promise<Harness> {
+export async function bootApp(options: BootOptions = {}): Promise<Harness> {
   const saved = { ...process.env };
-  Object.assign(process.env, testEnv());
-  const env = loadEnv();
-  await prepareDatabase(env.DATABASE_URL);
+  Object.assign(process.env, testEnv(options));
+  // A copy of process.env is parsed (and so not cached), letting one test file boot apps with different settings.
+  const env = loadEnv({ ...process.env });
+  if (options.prepare !== false) await prepareDatabase(env.DATABASE_URL);
   const provider = new FakePaystackProvider(WEBHOOK_SECRET);
   const moduleRef = await Test.createTestingModule({ imports: [AppModule.forRoot(env)] })
     .overrideProvider(PAYMENT_PROVIDER)
     .useValue(provider)
+    // loadEnv() caches the first process.env it parses; each booted app must see its own settings.
+    .overrideProvider(ENV)
+    .useValue(env)
     .compile();
   // Same request pipeline as src/bootstrap.ts that matters here: raw body for signatures, cookies, proxy trust.
   const app = moduleRef.createNestApplication<NestExpressApplication>({ rawBody: true, logger: false });

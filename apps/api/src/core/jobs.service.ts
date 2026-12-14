@@ -5,6 +5,8 @@ import { ENV, Env } from '../config/env';
 
 type Handler = (data: any) => Promise<void>;
 
+const ENQUEUE_TIMEOUT_MS = 5_000;
+
 export const JOB = {
   processEvent: 'process-provider-event',
   sweepEvents: 'sweep-provider-events',
@@ -29,6 +31,7 @@ export class JobsService implements OnApplicationBootstrap, OnModuleDestroy {
   private queue?: Queue;
   private worker?: Worker;
   private connection?: IORedis;
+  private producerConnection?: IORedis;
   readonly inline: boolean;
 
   constructor(@Inject(ENV) private readonly env: Env) {
@@ -44,8 +47,24 @@ export class JobsService implements OnApplicationBootstrap, OnModuleDestroy {
     return this.connection;
   }
 
+  /**
+   * Producers get their own connection that gives up quickly. The worker connection must retry forever
+   * (BullMQ requires it), but a request that only wants to queue a job must fail fast during an outage so the
+   * durable record we already stored can be picked up by the recovery sweeps later.
+   */
+  private producer() {
+    this.producerConnection ??= new IORedis(this.env.REDIS_URL, {
+      maxRetriesPerRequest: 1,
+      connectTimeout: 3_000,
+      retryStrategy: (attempt) => Math.min(attempt * 200, 2_000),
+      family: 0,
+    });
+    this.producerConnection.on('error', () => undefined);
+    return this.producerConnection;
+  }
+
   private q() {
-    this.queue ??= new Queue('paysplit', { connection: this.conn() });
+    this.queue ??= new Queue('paysplit', { connection: this.producer() });
     return this.queue;
   }
 
@@ -56,7 +75,7 @@ export class JobsService implements OnApplicationBootstrap, OnModuleDestroy {
       await h(data);
       return;
     }
-    await this.q().add(name, data, {
+    const added = this.q().add(name, data, {
       // BullMQ reserves ':' in custom ids.
       jobId: opts.jobId?.replace(/:/g, '_'),
       delay: opts.delayMs,
@@ -65,6 +84,16 @@ export class JobsService implements OnApplicationBootstrap, OnModuleDestroy {
       removeOnComplete: 1000,
       removeOnFail: false,
     });
+    added.catch(() => undefined);
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Job queue is unavailable')), ENQUEUE_TIMEOUT_MS);
+    });
+    try {
+      await Promise.race([added, timeout]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /** Runs a job handler directly (used by tests and by boot-time sweeps). */
@@ -104,7 +133,7 @@ export class JobsService implements OnApplicationBootstrap, OnModuleDestroy {
   async health(): Promise<boolean> {
     if (this.inline) return true;
     try {
-      return (await this.conn().ping()) === 'PONG';
+      return (await Promise.race([this.producer().ping(), new Promise<string>((_, reject) => setTimeout(() => reject(new Error('timeout')), 3_000))])) === 'PONG';
     } catch {
       return false;
     }
@@ -114,5 +143,6 @@ export class JobsService implements OnApplicationBootstrap, OnModuleDestroy {
     await this.worker?.close();
     await this.queue?.close();
     this.connection?.disconnect();
+    this.producerConnection?.disconnect();
   }
 }

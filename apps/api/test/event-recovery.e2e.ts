@@ -34,7 +34,7 @@ describe('event recovery sweep', () => {
     const enqueue = vi.spyOn(h.app.get(JobsService), 'enqueue').mockRejectedValueOnce(new Error('redis down'));
     const hook = await postWebhook(h, chargeSuccess(u.customerCode, 60_000));
     enqueue.mockRestore();
-    expect(hook.status).toBeGreaterThanOrEqual(500);
+    expect(hook.status).toBe(200); // acknowledged: the event is stored and the sweep recovers it
     expect(await payments(u.user.id)).toBe(0);
 
     await events().sweep(0);

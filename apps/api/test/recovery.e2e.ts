@@ -65,7 +65,7 @@ describe('webhook redelivery', () => {
     const enqueue = vi.spyOn(h.app.get(JobsService), 'enqueue').mockRejectedValueOnce(new Error('redis unavailable'));
 
     const first = await postWebhook(h, raw);
-    expect(first.status).toBeGreaterThanOrEqual(500);
+    expect(first.status).toBe(200); // stored and acknowledged; processing is recovered later
     enqueue.mockRestore();
     expect(await h.ds.getRepository(SalaryPayment).count({ where: { userId: u.user.id } })).toBe(0);
 
