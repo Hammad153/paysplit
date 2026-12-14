@@ -22,7 +22,7 @@ Node v22.23.5, pnpm 10.33.0, Docker 29.1.3. PostgreSQL 16 and Redis 7 started wi
 | `pnpm lint` | **Not run as a separate check**: `lint` is an alias for `tsc --noEmit`. There is no ESLint or Prettier config | unchanged |
 | `packages/contracts` `pnpm test` | 39/39 passed | 48/48 passed |
 | `apps/api` `pnpm test` (unit plus e2e on PostgreSQL) | 81/82. **1 failure**: `money-safety.e2e.ts` "priority ties are resolved by creation time". Re-run alone: pass. Re-run of the whole file: 24/24. Not reproduced; cause unknown. The test needs 40 random UUIDs to all sort the wrong way to fail, so a harness or timing cause is more likely than a product defect. Treat as unexplained | 86/86 passed (15 files) |
-| `pnpm build` (contracts, api, web) | 3/3 successful, 2m35s. The web build retried Google font downloads several times before succeeding, so it needs outbound network to Google Fonts | see `docs/PRODUCTION_VERIFICATION.md` |
+| `pnpm build` (contracts, api, web) | 3/3 successful, 2m35s. The web build retried Google font downloads several times before succeeding, so it needs outbound network to Google Fonts | 3/3 successful, exit 0 |
 | `apps/web` `pnpm test` | Not meaningful: it only checks that route files exist and **passes silently when no server is running** unless `E2E_REQUIRE_SERVER=1` | unchanged |
 
 Coverage was not measured: no coverage tool is configured, so the 80% target is **unknown**.
@@ -40,7 +40,7 @@ Coverage was not measured: no coverage tool is configured, so the 80% target is 
 | Server-side KYC and ownership gating | **Verified** | `kyc-gate.ts`; e2e KYC gate tests |
 | Webhook HMAC-SHA512 on raw body | **Verified** by e2e with the real verifier | `paystack.provider.ts` |
 | Session security (httpOnly cookie, CSRF header, server session rows, lockout) | **Verified** partly | auth-security e2e; CSP and headers in `next.config.ts` |
-| BCrypt-class password hashing, AES-256-GCM for ID numbers | Implemented, **unverified** beyond unit coverage | `crypto.ts` |
+| Argon2 password hashing, AES-256-GCM for ID numbers | Implemented, **unverified** beyond unit coverage | `crypto.ts` |
 | BVN/NIN lookup and liveness via Dojah | **Not verified live** | `dojah.provider.ts` has only mocked unit tests |
 | Paystack dedicated-account provisioning and funding | **Not verified live** | no sandbox run |
 | Real email delivery (Resend) | **Not verified live** | |

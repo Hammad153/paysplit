@@ -9,26 +9,6 @@
 
 Payments and identity verification integrate with **Paystack (Test Mode)** and **Dojah (Sandbox)**—no real funds are moved.
 
-![Landing page](.github/screenshots/landing.jpg)
-
-## Product Screens
-
-| Dashboard | Split Rules |
-|---|---|
-| ![Dashboard](.github/screenshots/dashboard.jpg) | ![Split rules](.github/screenshots/rules.jpg) |
-
-| Split Runs | Run Breakdown |
-|---|---|
-| ![Splits](.github/screenshots/splits.jpg) | ![Split detail](.github/screenshots/split-detail.jpg) |
-
-| Transactions | Wallets & Beneficiaries |
-|---|---|
-| ![Transactions](.github/screenshots/transactions.jpg) | ![Destinations](.github/screenshots/destinations.jpg) |
-
-| Admin Operations | Mobile View (390px) |
-|---|---|
-| ![Admin split runs](.github/screenshots/admin-runs.jpg) | <img src=".github/screenshots/phone-split-detail.jpg" width="260" alt="Split detail on mobile"> |
-
 ## Architecture Overview
 
 ```
@@ -122,7 +102,10 @@ pnpm test
 
 - **Contracts (`packages/contracts`):** Vitest unit tests for kobo arithmetic, phone/calendar validation, and Zod schemas.
 - **API (`apps/api`):** Vitest unit specs (allocation engine, transfer references, session handling, admin filters, Dojah adapter, avatar validation, proxy IP) plus PostgreSQL-backed e2e suites covering duplicate/concurrent webhooks, split run uniqueness, idempotency replay, ledger invariants, transfer outcomes, concurrent wallet withdrawals, KYC gating, and schema-migration parity.
-- **Web (`apps/web`):** App Router smoke suite (`apps/web/e2e/smoke.mjs`).
+- **Recovery (`apps/api/test/recovery.e2e.ts`):** stranded payouts are reconciled; a webhook stored but never queued is processed on redelivery.
+- **Web (`apps/web`):** `e2e/smoke.mjs` only checks that route files exist (and probes a running server if one is up). It is not a browser test.
+
+Last recorded local results: typecheck 4/4, API 86/86, contracts 48/48 (see `docs/ASSESSMENT_AUDIT.md`). Jobs run inline in tests, so the real BullMQ worker is not covered, and coverage is not measured.
 
 ## Deployment
 
@@ -135,7 +118,12 @@ pnpm test
 
 Configure your Paystack webhook URL to `<api-url>/webhooks/payments/paystack` (or `<web-url>/api/webhooks/payments/paystack`).
 
+## Status, audit and known limitations
+
+- Audit and open items: [docs/ASSESSMENT_AUDIT.md](docs/ASSESSMENT_AUDIT.md). Provider/deployment checks: [docs/PRODUCTION_VERIFICATION.md](docs/PRODUCTION_VERIFICATION.md) (not yet run on live sandboxes). Origin and changes: [docs/CONTRIBUTIONS.md](docs/CONTRIBUTIONS.md). Demo: [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md).
+- Live demo links: none yet.
+- The README previously claimed responsive testing at three widths; that has not been re-verified in this audit.
+
 ## Scope & Sandbox Notes
 
 - All payment transfers and KYC checks run against provider test/sandbox environments; no live bank settlement occurs.
-- UI responsiveness has been tested across desktop (`1280px`), tablet (`768px`), and mobile (`390px`) viewports.

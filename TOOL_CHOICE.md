@@ -1,5 +1,7 @@
 # PaySplit — Tool-Choice Writeup
 
+> Status: sections 1–4 describe tools that are in the code and were exercised locally (typecheck, build, tests against PostgreSQL and Redis in Docker). Third-party providers (Paystack, Dojah, Resend) are integrated but **not yet validated against live sandboxes**, and the hosting platforms in section 5 are the intended targets: **nothing is deployed yet**. See `docs/PRODUCTION_VERIFICATION.md` for what has actually been checked. The codebase started from a reference implementation; see `docs/CONTRIBUTIONS.md`.
+
 This document explains the languages, frameworks, data stores, third-party sandboxes, and hosting platforms chosen for PaySplit, along with the reasoning and trade-offs for each.
 
 ## 1. Monorepo, Language & Validation
@@ -43,7 +45,7 @@ All third-party integrations sit behind provider-agnostic interfaces in `apps/ap
 - **Testing — Vitest (3.2) + Supertest:**
   Fast TypeScript execution for both unit tests (allocation math, transfer references, webhook verification, env validation) and e2e tests against a real PostgreSQL instance.
 
-## 5. Hosting (Free Tiers)
+## 5. Hosting (intended targets, free tiers; not yet deployed)
 
 - **Web:** Vercel (zero-config Next.js 15 hosting).
 - **API & BullMQ Worker:** Render (runs `node dist/migrate.js && node dist/main.js`, with boot-time sweeps to catch up after free-tier sleep).
