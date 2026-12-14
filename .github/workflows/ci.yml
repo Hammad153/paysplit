@@ -1,0 +1,120 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    # The API e2e suite (apps/api/test/helpers/app.ts) is hard-wired to these throwaway local services:
+    # Postgres on localhost:55440 (user/password paysplit, database paysplit_test is created by the suite)
+    # and Redis on localhost:6390. They are CI-only test fixtures, not credentials for any real system.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: paysplit
+          POSTGRES_PASSWORD: paysplit
+          POSTGRES_DB: paysplit
+        ports: ['55440:5432']
+        options: >-
+          --health-cmd "pg_isready -U paysplit"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7
+        ports: ['6390:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      # No version given: pnpm/action-setup reads "packageManager" from the root package.json.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Test (unit + API e2e against Postgres and Redis)
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build
+        env:
+          API_URL: http://localhost:4100
+
+  # LATER: browser end-to-end tests. Each step below is skipped until apps/web/playwright.config.ts exists.
+  # (hashFiles is not available in a job-level `if`, so the guard is evaluated per step after checkout.)
+  e2e-web:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: paysplit
+          POSTGRES_PASSWORD: paysplit
+          POSTGRES_DB: paysplit
+        ports: ['55440:5432']
+        options: >-
+          --health-cmd "pg_isready -U paysplit"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7
+        ports: ['6390:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        if: ${{ hashFiles('apps/web/playwright.config.ts') != '' }}
+      - uses: actions/setup-node@v4
+        if: ${{ hashFiles('apps/web/playwright.config.ts') != '' }}
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        if: ${{ hashFiles('apps/web/playwright.config.ts') != '' }}
+      - run: pnpm --filter @paysplit/web exec playwright install --with-deps chromium
+        if: ${{ hashFiles('apps/web/playwright.config.ts') != '' }}
+      - name: Playwright
+        if: ${{ hashFiles('apps/web/playwright.config.ts') != '' }}
+        run: pnpm --filter @paysplit/web exec playwright test
+        env:
+          CI: 'true'
+      - uses: actions/upload-artifact@v4
+        if: ${{ failure() && hashFiles('apps/web/playwright.config.ts') != '' }}
+        with:
+          name: playwright-report
+          path: apps/web/playwright-report
+          retention-days: 7

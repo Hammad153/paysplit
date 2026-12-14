@@ -1,0 +1,107 @@
+# Render blueprint for the PaySplit API (NestJS + BullMQ).
+# Free-tier layout: ONE web service. The BullMQ worker and the scheduled sweeps run inside it (RUN_JOBS=true).
+# Every `sync: false` value is entered by the owner in the Render dashboard; none is stored in this repo.
+# Walkthrough: docs/OWNER_SETUP.md. Operations: docs/DEPLOYMENT.md.
+services:
+  - type: web
+    name: paysplit-api
+    runtime: node
+    plan: free
+    region: frankfurt # pick the region nearest your Neon database; keep both in the same region
+    branch: main
+    autoDeploy: true
+    buildCommand: pnpm install --frozen-lockfile --prod=false && pnpm --filter @paysplit/api... build
+    # start:prod = `node dist/migrate.js && node dist/main.js`: applies pending forward-only migrations
+    # (and syncs the admin account from ADMIN_EMAIL/ADMIN_PASSWORD), then starts the server.
+    # Free web services have no pre-deploy hook. On a paid plan, instead use:
+    #   preDeployCommand: pnpm --filter @paysplit/api exec node dist/migrate.js
+    #   startCommand:     pnpm --filter @paysplit/api start
+    startCommand: pnpm --filter @paysplit/api start:prod
+    healthCheckPath: /health # liveness; /ready also checks Postgres and Redis (503 when either is down)
+    envVars:
+      - key: NODE_VERSION
+        value: '22'
+      # --- Runtime mode ---------------------------------------------------------------------------------
+      - key: APP_ENV
+        value: staging # sandbox-only: live provider keys and noop/log adapters are refused at boot
+      - key: RUN_JOBS
+        value: 'true' # worker + schedulers inside this web service (free tier). See the paid worker below.
+      # PORT is injected by Render; do not set it.
+      # --- Data stores ----------------------------------------------------------------------------------
+      - key: DATABASE_URL # Neon pooled or direct connection string, with ?sslmode=require
+        sync: false
+      - key: DATABASE_SSL
+        value: 'true'
+      - key: REDIS_URL # Upstash TCP URL, must start with rediss://
+        sync: false
+      # --- Web origin and sessions ----------------------------------------------------------------------
+      - key: WEB_ORIGIN # the Vercel site origin, e.g. https://your-app.vercel.app (no trailing slash)
+        sync: false
+      - key: SESSION_SECRET # 32+ chars: openssl rand -base64 48
+        sync: false
+      - key: DATA_ENCRYPTION_KEY # exactly 32 bytes, base64: openssl rand -base64 32
+        sync: false
+      - key: PROXY_SECRET # optional, 32+ chars; must equal PROXY_SECRET on Vercel
+        sync: false
+      - key: COOKIE_DOMAIN # optional; leave empty unless sharing cookies across subdomains
+        sync: false
+      # --- Payments: Paystack test mode ----------------------------------------------------------------
+      - key: PAYMENT_PROVIDER
+        value: paystack
+      - key: PAYSTACK_SECRET_KEY # must start with sk_test_ (sk_live_ is refused)
+        sync: false
+      - key: PAYSTACK_PREFERRED_BANK
+        value: test-bank
+      # --- KYC: Dojah sandbox ----------------------------------------------------------------------------
+      - key: KYC_PROVIDER
+        value: dojah
+      - key: DOJAH_APP_ID
+        sync: false
+      - key: DOJAH_SECRET_KEY
+        sync: false
+      - key: DOJAH_BASE_URL
+        value: https://sandbox.dojah.io
+      # --- Mail: ZeptoMail over SMTP --------------------------------------------------------------------
+      - key: MAIL_PROVIDER
+        value: smtp
+      - key: SMTP_HOST
+        value: smtp.zeptomail.com
+      - key: SMTP_PORT # 465 (implicit TLS, default) or 587
+        value: '465'
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: MAIL_FROM # an address on the verified ZeptoMail domain, e.g. PaySplit <noreply@your-domain>
+        sync: false
+      - key: RESEND_API_KEY # unused while MAIL_PROVIDER=smtp
+        sync: false
+      # --- Operations -----------------------------------------------------------------------------------
+      - key: SENTRY_DSN # optional
+        sync: false
+      - key: MAX_TRANSFER_KOBO
+        value: '500000000'
+      - key: DAILY_TRANSFER_LIMIT_KOBO
+        value: '1000000000'
+      - key: ADMIN_EMAIL # optional: the admin account is created/synced at each deploy when both are set
+        sync: false
+      - key: ADMIN_PASSWORD # 12+ chars
+        sync: false
+
+  # ---------------------------------------------------------------------------------------------------------
+  # Paid alternative: a dedicated BullMQ worker. `type: worker` is not available on the free plan.
+  # To use it, set RUN_JOBS=false on paysplit-api above, uncomment this block, and give the worker the SAME
+  # environment as the API but with RUN_JOBS=true (e.g. via an environment group). Note: this repo has no
+  # separate worker entry point; the worker is started by the same main.js when RUN_JOBS=true, so a worker
+  # service would also bind an HTTP port. Prefer the single free service unless you need the isolation.
+  #
+  # - type: worker
+  #   name: paysplit-worker
+  #   runtime: node
+  #   plan: starter
+  #   buildCommand: pnpm install --frozen-lockfile --prod=false && pnpm --filter @paysplit/api... build
+  #   startCommand: pnpm --filter @paysplit/api start
+  #   envVars:
+  #     - fromGroup: paysplit-api-env
+  #     - key: RUN_JOBS
+  #       value: 'true'
