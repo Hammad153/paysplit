@@ -40,6 +40,16 @@ export class SplitsController {
     return this.rulesService.update(currentUser, ruleId, payload);
   }
 
+  /** Every time this rule was considered in a split run, newest first. Survives deletion of the rule. */
+  @Get('rules/:id/executions')
+  executions(
+    @CurrentUser() currentUser: User,
+    @Param('id', uuidParamPipe) ruleId: string,
+    @Query(new ZodPipe(listQuerySchema)) query: z.infer<typeof listQuerySchema>,
+  ) {
+    return this.rulesService.executions(currentUser.id, ruleId, query.page, query.pageSize);
+  }
+
   @HttpCode(200)
   @Post('rules/:id/activate')
   activate(@CurrentUser() currentUser: User, @Param('id', uuidParamPipe) ruleId: string) {

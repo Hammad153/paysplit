@@ -12,7 +12,7 @@ import { useMe } from '@/lib/session';
 import type { Page } from '@/lib/types';
 
 /** Board Admin Overview 6464:17770. */
-interface Stats { users: number; verifiedUsers: number; kycNeedsAttention: number; salaryReceivedKobo: number; runsNeedAttention: number; eventErrors: number }
+interface Stats { users: number; verifiedUsers: number; unverifiedUsers: number; kycNeedsAttention: number; salaryReceivedKobo: number; runsNeedAttention: number; eventErrors: number }
 interface U { id: string; email: string; firstName: string; lastName: string; kycStatus: string; disabled: boolean; createdAt: string }
 interface P { id: string; userName: string; amountKobo: number; source: string; receivedAt: string; run: { status: string } | null }
 const TZ = 'Africa/Lagos';
@@ -42,13 +42,14 @@ export default function AdminHome() {
       {error ? (
         <div className="px-[16px]"><LoadError message={errorMessage(error)} retry={() => mutate()} /></div>
       ) : (
-        <div className="grid gap-[20px] px-[16px] sm:grid-cols-2 md:px-[36px] lg:grid-cols-4">
+        <div className="grid gap-[20px] px-[16px] sm:grid-cols-2 md:px-[36px] lg:grid-cols-3 xl:grid-cols-5">
           {!s ? (
-            Array.from({ length: 4 }, (_, i) => <div key={i} className="skeleton h-[160px] rounded-[20px]" />)
+            Array.from({ length: 5 }, (_, i) => <div key={i} className="skeleton h-[160px] rounded-[20px]" />)
           ) : (
             <>
               <StatCard label="Total Users" value={s.users} sub="Enrolled Employees" href="/admin/users" extra={<span className="text-[#33a7f5] underline">Browse/view all</span>} />
               <StatCard label="Verified Users" value={s.verifiedUsers} sub={`${rate}% verification rate`} href="/admin/users?kyc=verified" />
+              <StatCard label="Unverified Users" value={s.unverifiedUsers} sub="Not yet verified" href="/admin/users?kyc=unverified" />
               <StatCard label="Pending Verification" value={s.kycNeedsAttention} sub="Pending compliance ID review" href="/admin/users?kyc=unverified" />
               <StatCard label="Total Salary Paid" value={naira(s.salaryReceivedKobo)} sub="received into salary accounts" href="/admin/payments" />
             </>

@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
-import type { NotificationKind } from '@paysplit/contracts';
+import { MANDATORY_NOTIFICATION_KINDS, type NotificationKind } from '@paysplit/contracts';
 import { EntityManager } from 'typeorm';
 import { returnedRows } from '../common/pagination';
 import { ENV, Env } from '../config/env';
@@ -9,7 +9,7 @@ import { JOB, JobsService } from './jobs.service';
 import { EmailTemplateInput, renderEmail } from './mail-templates';
 import { AfterCommit, TxService } from './tx.service';
 
-const MANDATORY_EMAIL_KINDS: ReadonlySet<NotificationKind> = new Set(['NEW_LOGIN', 'KYC_RESULT', 'WELCOME']);
+const MANDATORY_EMAIL_KINDS: ReadonlySet<NotificationKind> = new Set(MANDATORY_NOTIFICATION_KINDS);
 
 export interface NotifyInput {
   userId: string;
@@ -95,7 +95,7 @@ export class NotificationsService implements OnModuleInit {
     }
 
     const recipientUser = await this.txService.manager.getRepository(User).findOne({ where: { id: row.user_id } });
-    const allowEmail = Boolean(recipientUser && (recipientUser.emailNotifications || MANDATORY_EMAIL_KINDS.has(row.kind)));
+    const allowEmail = Boolean(recipientUser && (MANDATORY_EMAIL_KINDS.has(row.kind) || (recipientUser.emailNotifications && recipientUser.notificationPrefs?.[row.kind as NotificationKind] !== false)));
 
     if (!allowEmail || !recipientUser) {
       await this.txService.manager.update(Notification, { id: notificationId }, { emailStatus: 'SKIPPED' });

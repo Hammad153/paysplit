@@ -1,3 +1,4 @@
+import { paginate } from '../../common/pagination';
 import { Injectable } from '@nestjs/common';
 import type { RuleInput } from '@paysplit/contracts';
 import { EntityManager, IsNull, Not } from 'typeorm';
@@ -16,6 +17,41 @@ export class RulesService {
     private readonly txService: TxService,
     private readonly auditService: AuditService,
   ) {}
+
+  async executions(userId: string, ruleId: string, page: number, pageSize: number) {
+    const [rows, total]: [Array<Record<string, unknown>>, number] = await Promise.all([
+      this.txService.manager.query(
+        `SELECT i.id, i.run_id, i.amount_kobo, i.status, i.reason, i.destination_name, i.rule_snapshot, i.created_at,
+                p.amount_kobo AS salary_kobo, p.received_at
+           FROM split_run_items i
+           JOIN split_runs r ON r.id = i.run_id
+           JOIN salary_payments p ON p.id = r.salary_payment_id
+          WHERE i.rule_id = $1 AND r.user_id = $2
+          ORDER BY i.created_at DESC LIMIT $3 OFFSET $4`,
+        [ruleId, userId, pageSize, (page - 1) * pageSize],
+      ),
+      this.txService.manager
+        .query(`SELECT count(*)::int AS n FROM split_run_items i JOIN split_runs r ON r.id = i.run_id WHERE i.rule_id = $1 AND r.user_id = $2`, [ruleId, userId])
+        .then((r: Array<{ n: number }>) => r[0]!.n),
+    ]);
+    return paginate(
+      rows.map((r) => ({
+        id: r.id,
+        runId: r.run_id,
+        status: r.status,
+        reason: r.reason,
+        destinationName: r.destination_name,
+        amountKobo: Number(r.amount_kobo),
+        requestedKobo: Number((r.rule_snapshot as { requestedKobo?: number })?.requestedKobo ?? r.amount_kobo),
+        salaryKobo: Number(r.salary_kobo),
+        receivedAt: r.received_at,
+        createdAt: r.created_at,
+      })),
+      total,
+      page,
+      pageSize,
+    );
+  }
 
   async list(userId: string) {
     const rules = await this.txService.manager

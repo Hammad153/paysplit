@@ -8,10 +8,11 @@ Status: **not yet performed.** No provider credentials or hosting accounts were 
 |---|---|
 | `pnpm typecheck` | 4/4 tasks successful |
 | `pnpm lint` | 0 errors, 6 warnings |
-| API tests against local PostgreSQL 16 / Redis 7 (real BullMQ worker included) | all passing (135 passed, 1 opt-in skipped) |
+| API tests against local PostgreSQL 16 / Redis 7 (real BullMQ worker included) | all passing (157 passed, 1 opt-in skipped) |
 | Contracts tests | 58 passed |
-| Playwright, Chromium at 390 / 768 / 1440 px | 15 of 15 passed |
-| API coverage | 71.3% lines, 81.0% branches |
+| `pnpm install --frozen-lockfile`, `pnpm build` (3/3), `apps/api/dist/main.js` and `migrate.js` present as `start:prod` expects | passed |
+| Playwright, Chromium at 390 / 768 / 1440 px | 24 of 24 passed |
+| API coverage (measured before the final closure pass) | 71.3% lines, 81.0% branches |
 | Migrations from empty database | exercised by `test/schema.e2e.ts` and the browser run |
 
 None of these touch a live provider. CI (`.github/workflows/ci.yml`) and the Render and Vercel configs have **never been run**.

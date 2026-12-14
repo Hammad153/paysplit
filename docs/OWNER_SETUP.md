@@ -138,6 +138,8 @@ This script is allowed to promote an existing account because you ran it deliber
 | `MAX_TRANSFER_KOBO`, `DAILY_TRANSFER_LIMIT_KOBO` | defaults are fine | API |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | you choose (12+ chars) | API |
 | `API_URL` | Render service origin | Web (build time) |
+
+`DISABLE_RATE_LIMIT` exists only for the local browser test run. Never set it on Render; the API refuses to boot with it in staging or production.
 | `PORT` | injected by Render | API |
 
 ## Free-tier caveats

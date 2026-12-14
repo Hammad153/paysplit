@@ -23,6 +23,8 @@ interface Dashboard {
   salaryBalanceKobo: number;
   collectionAccount: { accountNumber: string | null; bankName: string | null; accountName: string | null; status: string } | null;
   totalInWalletsKobo: number;
+  totalSalaryReceivedKobo: number;
+  totalAllocatedKobo: number;
   walletCount: number;
   walletsWithTarget: number;
   activeRuleCount: number;
@@ -192,6 +194,16 @@ export default function DashboardPage() {
             <CycleChip status={d.salaryCycle.status} ready={d.activeRuleCount > 0 && verified} />
           </Metric>
         </div>
+        <dl aria-label="All-time totals" className="mt-[12px] grid grid-cols-1 gap-[8px] text-[14px] sm:grid-cols-2">
+          <div className="flex items-center justify-between rounded-[12px] bg-white/70 px-[16px] py-[10px]">
+            <dt className="text-[#555653]">Total salary received</dt>
+            <dd className="font-semibold tabular-nums text-[#171918]">{naira(d.totalSalaryReceivedKobo)}</dd>
+          </div>
+          <div className="flex items-center justify-between rounded-[12px] bg-white/70 px-[16px] py-[10px]">
+            <dt className="text-[#555653]">Total successfully allocated</dt>
+            <dd className="font-semibold tabular-nums text-[#171918]">{naira(d.totalAllocatedKobo)}</dd>
+          </div>
+        </dl>
       </div>
 
       {/* Dashboard panels */}

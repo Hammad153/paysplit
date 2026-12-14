@@ -7,6 +7,7 @@ import { likeEscape, paginate } from '../../common/pagination';
 import { AuditService } from '../../core/audit.service';
 import { TxService } from '../../core/tx.service';
 import {
+  AuditLog,
   Beneficiary,
   CollectionAccount,
   KycCheck,
@@ -73,6 +74,7 @@ export class AdminService {
     return {
       users: row.users,
       verifiedUsers: row.verified,
+      unverifiedUsers: row.users - row.verified,
       kycNeedsAttention: row.kyc_attention,
       activeRules: row.active_rules,
       salaryReceivedKobo: Number(row.salary_kobo),
@@ -133,7 +135,7 @@ export class AdminService {
     };
   }
 
-  async salaryPayments(admin: User, q: { page: number; pageSize: number; search?: string }) {
+  async salaryPayments(admin: User, q: { page: number; pageSize: number; search?: string; status?: string; from?: string; to?: string }) {
     let ids = await this.scopedUserIds(admin);
     if (q.search && ids.length) {
       const hits = await this.tx.manager
@@ -145,9 +147,20 @@ export class AdminService {
         .getRawMany<{ id: string }>();
       ids = hits.map((h) => h.id);
     }
-    const [items, total] = await this.tx.manager
+    const query = this.tx.manager
       .getRepository(SalaryPayment)
-      .findAndCount({ where: { userId: In(ids) }, order: { receivedAt: 'DESC' }, skip: (q.page - 1) * q.pageSize, take: q.pageSize });
+      .createQueryBuilder('p')
+      .where('p.user_id IN (:...ids)', { ids: ids.length ? ids : ['00000000-0000-0000-0000-000000000000'] });
+    // Calendar days in the Lagos time zone, matching how users see dates.
+    if (q.from) query.andWhere("p.received_at >= (:from::date)::timestamp AT TIME ZONE 'Africa/Lagos'", { from: q.from });
+    if (q.to) query.andWhere("p.received_at < ((:to::date + 1)::timestamp AT TIME ZONE 'Africa/Lagos')", { to: q.to });
+    if (q.status === 'NOT_SPLIT') query.andWhere('NOT EXISTS (SELECT 1 FROM split_runs r WHERE r.salary_payment_id = p.id)');
+    else if (q.status) query.andWhere('EXISTS (SELECT 1 FROM split_runs r WHERE r.salary_payment_id = p.id AND r.status = :status)', { status: q.status });
+    const [items, total] = await query
+      .orderBy('p.received_at', 'DESC')
+      .skip((q.page - 1) * q.pageSize)
+      .take(q.pageSize)
+      .getManyAndCount();
     const users = await this.tx.manager.getRepository(User).find({ where: { id: In(items.map((i) => i.userId)) } });
     const names = new Map(users.map((u) => [u.id, `${u.firstName} ${u.lastName}`]));
     const runs = await this.tx.manager.getRepository(SplitRun).find({ where: { salaryPaymentId: In(items.map((i) => i.id)) } });
@@ -158,6 +171,23 @@ export class AdminService {
       q.page,
       q.pageSize,
     );
+  }
+
+  async auditLogs(admin: User, q: { page: number; pageSize: number; search?: string; action?: string }) {
+    const query = this.tx.manager
+      .getRepository(AuditLog)
+      .createQueryBuilder('a')
+      .leftJoin(User, 'u', 'u.id = a.actor_id')
+      .select(['a.id AS id', 'a.action AS action', 'a.entity AS entity', 'a.entity_id AS "entityId"', 'a.created_at AS "createdAt"', 'a.ip AS ip', 'u.email AS "actorEmail"']);
+    if (q.action) query.andWhere('a.action = :action', { action: q.action });
+    if (q.search) query.andWhere('(a.action ILIKE :s OR u.email ILIKE :s)', { s: likeEscape(q.search) });
+    const total = await query.getCount();
+    const rows = await query
+      .orderBy('a.created_at', 'DESC')
+      .offset((q.page - 1) * q.pageSize)
+      .limit(q.pageSize)
+      .getRawMany();
+    return paginate(rows, total, q.page, q.pageSize);
   }
 
   async runs(admin: User, q: { page: number; pageSize: number; status?: string }) {

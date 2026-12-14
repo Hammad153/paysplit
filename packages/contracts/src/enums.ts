@@ -70,6 +70,12 @@ export const NOTIFICATION_KINDS = [
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
+/** Security, verification and failed-payment notices are always sent. Everything else can be switched off per category. */
+export const MANDATORY_NOTIFICATION_KINDS = ['WELCOME', 'KYC_RESULT', 'NEW_LOGIN', 'TRANSFER_FAILED'] as const satisfies readonly NotificationKind[];
+export const OPTIONAL_NOTIFICATION_KINDS = NOTIFICATION_KINDS.filter(
+  (kind) => !(MANDATORY_NOTIFICATION_KINDS as readonly string[]).includes(kind),
+) as Exclude<NotificationKind, (typeof MANDATORY_NOTIFICATION_KINDS)[number]>[];
+
 export const COUNTRIES = [{ code: 'NG', name: 'Nigeria', dial: '+234', currency: 'NGN', live: true }] as const;
 
 /** What a support request is about; the PRD's support-contact-rate metric is reported per topic. */

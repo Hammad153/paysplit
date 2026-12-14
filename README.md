@@ -117,10 +117,10 @@ Last local run (2026-12-14; see `docs/ASSESSMENT_AUDIT.md` for the requirement m
 |---|---|
 | Typecheck | 4/4 tasks |
 | Lint | 0 errors, 6 warnings |
-| API tests (Postgres 16 + Redis 7 in Docker) | 24+ files, all passing; one opt-in Redis-outage test is skipped unless `REDIS_CONTAINER` is set |
+| API tests (Postgres 16 + Redis 7 in Docker) | 26 files, 157 passed, 1 skipped (opt-in Redis-outage test, needs `REDIS_CONTAINER`) |
 | Contracts tests | 58 passed |
-| Browser acceptance (Chromium; 390, 768 and 1440 px) | 15 of 15 passed: sign-up with password, verification, sign-in and route protection, wallet/rules/preview, automatic split, transactions, filters, statements, receipts, cross-user isolation |
-| API coverage (v8) | 71.3% lines, 81.0% branches, 73.2% functions. Lowest areas are the provider HTTP adapters (mocked-fetch tests only), `bootstrap.ts` and `migrate.ts` |
+| Browser acceptance (Chromium; 390, 768 and 1440 px) | 24 of 24 passed (8 tests x 3 viewports): sign-up with password, verification, sign-in and route protection, rule review and draft, wallet/rules/preview, automatic split, rule history, dashboard totals, notification switches, password-gated phone change, transactions, filters, statements, receipts, cross-user isolation, admin audit log and payment filters |
+| API coverage (v8), measured before the final closure pass and not re-measured | 71.3% lines, 81.0% branches, 73.2% functions. Lowest areas are the provider HTTP adapters (mocked-fetch tests only), `bootstrap.ts` and `migrate.ts` |
 
 What the tests do and do not prove:
 
@@ -143,7 +143,7 @@ Configure your Paystack webhook URL to `<api-url>/webhooks/payments/paystack` (o
 
 - Requirement matrix (PRD FR-01 to FR-33, with gaps) and defects: [docs/ASSESSMENT_AUDIT.md](docs/ASSESSMENT_AUDIT.md). Provider and deployment checks: [docs/PRODUCTION_VERIFICATION.md](docs/PRODUCTION_VERIFICATION.md) (**not yet run against live sandboxes**). Provider choice: [docs/PAYMENT_PROVIDER_ASSESSMENT.md](docs/PAYMENT_PROVIDER_ASSESSMENT.md). Setup the owner must do: [docs/OWNER_SETUP.md](docs/OWNER_SETUP.md). Deployment: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Origin and changes: [docs/CONTRIBUTIONS.md](docs/CONTRIBUTIONS.md). Demo: [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md).
 - Live demo links: none yet; nothing is deployed.
-- Known gaps: Nigeria only (no international KYC), verification by emailed code only, one email on/off notification switch, no per-rule execution history page, no admin audit-log viewer. The Figma file could not be fetched, so visual fidelity to it is unchecked.
+- Known gaps: Nigeria only (no international KYC), verification by emailed code only, email notifications only (no push or SMS), no account closure, no reconfiguring a rule from a destination's detail view. The Figma file could not be fetched, so visual fidelity to it is unchecked.
 
 ## Scope & Sandbox Notes
 

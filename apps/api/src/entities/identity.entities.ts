@@ -1,4 +1,4 @@
-import type { IdType, KycStatus, Role } from '@paysplit/contracts';
+import type { IdType, KycStatus, NotificationKind, Role } from '@paysplit/contracts';
 import { Column, Entity, Index } from 'typeorm';
 import { bigintToNumber } from '../common/money.transformer';
 import { BaseEntity } from './base';
@@ -17,6 +17,7 @@ export class User extends BaseEntity {
   @Column({ name: 'employer_name', type: 'varchar', length: 120, nullable: true }) employerName: string | null;
   @Column({ name: 'monthly_salary_kobo', type: 'bigint', nullable: true, transformer: bigintToNumber }) monthlySalaryKobo: number | null;
   @Column({ name: 'email_notifications', type: 'boolean', default: true }) emailNotifications: boolean;
+  @Column({ name: 'notification_prefs', type: 'jsonb', default: () => "'{}'" }) notificationPrefs: Partial<Record<NotificationKind, boolean>>;
   @Column({ name: 'kyc_status', type: 'varchar', length: 30, default: 'NOT_STARTED' }) kycStatus: KycStatus;
   @Column({ name: 'failed_logins', type: 'int', default: 0 }) failedLogins: number;
   @Column({ name: 'locked_until', type: 'timestamptz', nullable: true }) lockedUntil: Date | null;

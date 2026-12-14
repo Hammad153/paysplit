@@ -47,7 +47,8 @@ function ProfileForm({ compact }: { compact?: boolean }) {
   const { me, refresh } = useMe();
   const toast = useToast();
   const f = useForm(profileSchema);
-  const [v, setV] = useState({ phone: me.phoneNumber ?? '', employer: me.employerName ?? '', salary: me.monthlySalaryKobo != null ? String(me.monthlySalaryKobo / 100) : '', day: String(me.expectedSalaryDay ?? '') });
+  const [v, setV] = useState({ phone: me.phoneNumber ?? '', employer: me.employerName ?? '', salary: me.monthlySalaryKobo != null ? String(me.monthlySalaryKobo / 100) : '', day: String(me.expectedSalaryDay ?? ''), password: '' });
+  const phoneChanging = Boolean(me.phoneNumber) && v.phone.trim() !== (me.phoneNumber ?? '');
   const err = (k: string) => f.fieldErrors[k] && <p className="mt-[6px] text-[14px] text-[#d92d20]">{f.fieldErrors[k]}</p>;
   const box = compact ? 'flex flex-col gap-[16px]' : 'rounded-[20px] border border-[#e4e4e4] bg-white p-[14px]';
 
@@ -55,7 +56,7 @@ function ProfileForm({ compact }: { compact?: boolean }) {
     e.preventDefault();
     const salary = v.salary.trim() ? Math.round(Number(v.salary.replace(/,/g, '')) * 100) : null;
     const ok = await f.submit(
-      { phoneNumber: v.phone.trim() || undefined, employerName: v.employer.trim() || null, monthlySalaryKobo: salary, expectedSalaryDay: v.day ? Number(v.day) : undefined },
+      { phoneNumber: v.phone.trim() || undefined, employerName: v.employer.trim() || null, monthlySalaryKobo: salary, expectedSalaryDay: v.day ? Number(v.day) : undefined, currentPassword: phoneChanging ? v.password : undefined },
       (d) => api('/me/profile', { method: 'PATCH', body: d }),
     );
     if (ok !== undefined) {
@@ -90,6 +91,12 @@ function ProfileForm({ compact }: { compact?: boolean }) {
             </div>
             {err('phoneNumber')}
           </div>
+          {phoneChanging && (
+            <div className="md:col-span-2">
+              <PasswordInput label="Current password" placeholder="Required to change your phone number" autoComplete="current-password" value={v.password} onChange={(e) => (setV({ ...v, password: e.target.value }), f.clearField('currentPassword'))} error={f.fieldErrors.currentPassword} />
+              <p className="mt-[6px] text-[12px] text-[#667085]">Your phone number is used to verify it is you, so changing it needs your password. The change is recorded in your account activity.</p>
+            </div>
+          )}
         </div>
         <p className="mt-[10px] text-[12px] text-[#667085]">Your name and email come from sign-up and identity checks, so they cannot be changed here.</p>
       </div>
@@ -116,6 +123,7 @@ function ProfileForm({ compact }: { compact?: boolean }) {
               {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => <option key={d} value={d}>{ord(d)}</option>)}
             </select>
             {err('expectedSalaryDay')}
+            <p className="mt-[6px] text-[12px] text-[#667085]">This only sets when PaySplit expects your salary. A payment that arrives on another day is still split.</p>
           </div>
         </div>
         <div className="mt-[16px] flex md:justify-end">
@@ -135,7 +143,19 @@ function useEmailToggle() {
   const [busy, setBusy] = useState(false);
   return {
     on: me.emailNotifications,
+    prefs: me.notificationPrefs ?? {},
     busy,
+    async setPref(kind: string, v: boolean) {
+      setBusy(true);
+      try {
+        await api('/me/profile', { method: 'PATCH', body: { notificationPrefs: { [kind]: v } } });
+        refresh();
+      } catch (e) {
+        toast('bad', errorMessage(e));
+      } finally {
+        setBusy(false);
+      }
+    },
     async set(v: boolean) {
       setBusy(true);
       try {
@@ -150,6 +170,16 @@ function useEmailToggle() {
     },
   };
 }
+
+const OPTIONAL_EMAILS: [string, string][] = [
+  ['SALARY_RECEIVED', 'Salary received'],
+  ['SPLIT_COMPLETED', 'Split completed'],
+  ['DISBURSEMENT_RECEIPT', 'Receipt for each successful transfer'],
+  ['TRANSFER_RETRYING', 'A transfer is being retried'],
+  ['INSUFFICIENT_FUNDS', 'A rule was skipped for insufficient funds'],
+  ['UPCOMING_SPLIT', 'Upcoming salary reminders'],
+  ['MONTHLY_SUMMARY', 'Monthly split summary'],
+];
 
 function NotificationsWeb() {
   const email = useEmailToggle();
@@ -175,10 +205,17 @@ function NotificationsWeb() {
           {tab === 'email' ? (
             <>
               <p className="flex items-center justify-between gap-[12px]">
-                Salary arrivals, splits made and failed transfers <Toggle on={email.on} disabled={email.busy} onChange={email.set} label="Email notifications" />
+                Optional emails <Toggle on={email.on} disabled={email.busy} onChange={email.set} label="Email notifications" />
               </p>
+              <div role="group" aria-label="Email categories" className="flex flex-col gap-[14px] border-l-2 border-[#e4e4e4] pl-[14px] text-[15px]">
+                {OPTIONAL_EMAILS.map(([kind, label]) => (
+                  <p key={kind} className="flex items-center justify-between gap-[12px]">
+                    {label} <Toggle on={email.on && email.prefs[kind] !== false} disabled={email.busy || !email.on} onChange={(v) => email.setPref(kind, v)} label={label} />
+                  </p>
+                ))}
+              </div>
               <p className="flex items-center justify-between gap-[12px] text-[#555653]">
-                Sign-in and password alerts <Toggle on disabled onChange={() => undefined} label="Security emails always send" />
+                Verification results, sign-in alerts, failed transfers and account notices <Toggle on disabled onChange={() => undefined} label="These emails always send" />
               </p>
             </>
           ) : (

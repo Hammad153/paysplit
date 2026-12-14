@@ -28,7 +28,7 @@ Later commits on the same branch (`git log cea3ab7..HEAD` is the authoritative l
 | Recovery and correctness | event sweep, idempotency recovery, assignment race, stable event keys, ledger safe-integer check |
 | Sandbox safety | live keys refused, deployed environments require sandbox settings, SMTP adapter, log and Sentry scrubbing |
 | Real queue test | BullMQ and Redis integration suite, fail-fast producer during a Redis outage |
-| Product | statement totals and filters, masked beneficiary numbers with audited reveal, salary-cycle status, plan preview, receipts only for successful transfers, richer split history, password at registration (FR-01), wallet description, Draft rule filter |
+| Product | statement totals and filters, masked beneficiary numbers with audited reveal, salary-cycle status, plan preview, receipts only for successful transfers, richer split history, password at registration (FR-01), wallet description, Draft rule filter, rule review step, per-rule history, dashboard totals, per-category notifications, password-gated phone change, admin audit log and payment filters |
 | Tooling | ESLint, Prettier config, coverage, CI workflow, Render and Vercel config, Playwright acceptance tests, self-hosted fonts |
 | Docs | requirement matrix, provider assessment, owner setup, deployment, production verification |
 

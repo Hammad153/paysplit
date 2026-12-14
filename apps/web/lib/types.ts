@@ -29,6 +29,7 @@ export interface Me {
   expectedSalaryDay: number | null;
   nextSalaryDate: string | null;
   emailNotifications: boolean;
+  notificationPrefs: Partial<Record<string, boolean>>;
   kycStatus: KycStatus;
   collectionAccount: { status: string; accountNumber: string | null; accountName: string | null; bankName: string | null; failureReason: string | null } | null;
   checklist: { key: string; label: string; done: boolean }[];

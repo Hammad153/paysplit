@@ -1,3 +1,4 @@
+import { verify } from '@node-rs/argon2';
 import { Body, Controller, Get, HttpCode, NotFoundException, Patch, Post, Res } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
@@ -6,7 +7,9 @@ import type { Response } from 'express';
 import { IsNull } from 'typeorm';
 import { z } from 'zod';
 import { ZodPipe } from '../../common/zod.pipe';
+import { AuditService } from '../../core/audit.service';
 import { TxService } from '../../core/tx.service';
+import { AppError } from '../../common/errors';
 import { Beneficiary, SplitRule, User, Wallet } from '../../entities';
 import { CurrentUser } from '../auth/decorators';
 import { AccountService } from './account.service';
@@ -19,6 +22,7 @@ export class OnboardingController {
     private readonly txService: TxService,
     private readonly kycService: KycService,
     private readonly accountService: AccountService,
+    private readonly audit: AuditService,
   ) {}
 
   @Get('me')
@@ -61,6 +65,7 @@ export class OnboardingController {
         ? nextSalaryDate(currentUser.expectedSalaryDay).toISOString()
         : null,
       emailNotifications: currentUser.emailNotifications,
+      notificationPrefs: currentUser.notificationPrefs ?? {},
       kycStatus: currentUser.kycStatus,
       collectionAccount: collectionAccount && {
         status: collectionAccount.status,
@@ -78,8 +83,19 @@ export class OnboardingController {
     @CurrentUser() currentUser: User,
     @Body(new ZodPipe(profileSchema)) payload: z.infer<typeof profileSchema>,
   ) {
-    await this.txService.manager.getRepository(User).update({ id: currentUser.id }, payload);
-    return this.me({ ...currentUser, ...payload } as User);
+    const { currentPassword, notificationPrefs, ...fields } = payload;
+    // Replacing a phone number that is already on file is a sensitive change: the password must be re-entered.
+    const changesPhone = fields.phoneNumber !== undefined && currentUser.phoneNumber && fields.phoneNumber !== currentUser.phoneNumber;
+    if (changesPhone) {
+      const confirmed = Boolean(currentPassword && currentUser.passwordHash) && (await verify(currentUser.passwordHash!, currentPassword!).catch(() => false));
+      if (!confirmed) {
+        throw new AppError('REAUTH_REQUIRED', 'Enter your current password to change your phone number.', 403, { currentPassword: 'Current password is required' });
+      }
+    }
+    const update = { ...fields, ...(notificationPrefs ? { notificationPrefs: { ...currentUser.notificationPrefs, ...notificationPrefs } } : {}) };
+    await this.txService.manager.getRepository(User).update({ id: currentUser.id }, update);
+    if (changesPhone) await this.audit.log({ actorId: currentUser.id, userId: currentUser.id, action: 'profile.phone_changed', entity: 'user', entityId: currentUser.id });
+    return this.me({ ...currentUser, ...update } as User);
   }
 
   @Get('me/avatar')

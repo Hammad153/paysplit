@@ -3,6 +3,7 @@ import {
   BENEFICIARY_CATEGORIES,
   DESTINATION_TYPES,
   ID_TYPES,
+  OPTIONAL_NOTIFICATION_KINDS,
   RULE_METHODS,
   SUPPORT_CATEGORIES,
   WALLET_CATEGORIES,
@@ -110,6 +111,10 @@ export const profileSchema = z.object({
   employerName: z.string().trim().min(2, 'Enter at least 2 characters').max(120).nullable().optional(),
   monthlySalaryKobo: positiveKoboField.nullable().optional(),
   emailNotifications: z.boolean().optional(),
+  /** Per-category email switches for optional notifications; a missing key means on. */
+  notificationPrefs: z.partialRecord(z.enum(OPTIONAL_NOTIFICATION_KINDS), z.boolean()).optional(),
+  /** Required to change an existing phone number. */
+  currentPassword: z.string().max(128).optional(),
 });
 export type ProfileInput = z.infer<typeof profileSchema>;
 
@@ -185,6 +190,15 @@ export const listQuerySchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
   search: z.string().trim().max(100).optional(),
 });
+
+export const adminPaymentQuerySchema = listQuerySchema.extend({
+  /** A split run status, or NOT_SPLIT for a payment with no run. */
+  status: z.string().max(30).optional(),
+  from: calendarDate.optional(),
+  to: calendarDate.optional(),
+});
+
+export const auditQuerySchema = listQuerySchema.extend({ action: z.string().trim().max(60).optional() });
 
 export const transactionQuerySchema = listQuerySchema.extend({
   kind: z.string().optional(),

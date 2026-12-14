@@ -1,6 +1,8 @@
 import { Body, Controller, Get, HttpCode, Inject, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
+  adminPaymentQuerySchema,
+  auditQuerySchema,
   adminKycDecisionSchema,
   adminProfileSchema,
   type AdminProfileInput,
@@ -112,9 +114,17 @@ export class AdminController {
   @Get('salary-payments')
   payments(
     @CurrentUser() adminUser: User,
-    @Query(new ZodPipe(listQuerySchema)) query: z.infer<typeof listQuerySchema>,
+    @Query(new ZodPipe(adminPaymentQuerySchema)) query: z.infer<typeof adminPaymentQuerySchema>,
   ) {
     return this.adminService.salaryPayments(adminUser, query);
+  }
+
+  @Get('audit-logs')
+  auditLogs(
+    @CurrentUser() adminUser: User,
+    @Query(new ZodPipe(auditQuerySchema)) query: z.infer<typeof auditQuerySchema>,
+  ) {
+    return this.adminService.auditLogs(adminUser, query);
   }
 
   @Get('runs')

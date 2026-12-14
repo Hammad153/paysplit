@@ -12,6 +12,7 @@ import { SessionProvider, useMeQuery } from '@/lib/session';
 const NAV = [
   { href: '/admin', label: 'Overview' },
   { href: '/admin/users', label: 'Manage Users' },
+  { href: '/admin/audit', label: 'Audit Log' },
   { href: '/admin/settings', label: 'Settings' },
 ];
 

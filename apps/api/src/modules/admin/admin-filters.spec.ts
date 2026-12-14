@@ -35,14 +35,28 @@ describe('admin salary payments search', () => {
   it('narrows payments to users matching the search, within scope', async () => {
     const scoped = qbFake([{ id: 'u1' }, { id: 'u2' }]);
     const hits = qbFake([{ id: 'u2' }]);
-    const qbs = [scoped, hits];
+    const payments = qbFake([[], 0]);
+    const qbs = [scoped, hits, payments];
     const find = vi.fn().mockResolvedValue([]);
-    const findAndCount = vi.fn().mockResolvedValue([[], 0]);
-    const manager = { getRepository: () => ({ createQueryBuilder: () => qbs.shift(), find, findAndCount }) };
+    const manager = { getRepository: () => ({ createQueryBuilder: () => qbs.shift(), find }) };
     const svc = new AdminService({ manager } as never, {} as never, {} as never, {} as never);
     await svc.salaryPayments(admin, { page: 1, pageSize: 10, search: 'funke' });
     expect(hits.where!).toHaveBeenCalledWith('u.id IN (:...ids)', { ids: ['u1', 'u2'] });
-    const where = findAndCount.mock.calls[0]![0].where.userId;
-    expect(where._value).toEqual(['u2']);
+    expect(payments.where!).toHaveBeenCalledWith('p.user_id IN (:...ids)', { ids: ['u2'] });
+  });
+
+  it('adds date and split-status conditions only when asked', async () => {
+    const run = async (extra: object) => {
+      const scoped = qbFake([{ id: 'u1' }]);
+      const payments = qbFake([[], 0]);
+      const qbs = [scoped, payments];
+      const manager = { getRepository: () => ({ createQueryBuilder: () => qbs.shift(), find: vi.fn().mockResolvedValue([]) }) };
+      await new AdminService({ manager } as never, {} as never, {} as never, {} as never).salaryPayments(admin, { page: 1, pageSize: 10, ...extra });
+      return payments.andWhere!.mock.calls.map((c) => c[0] as string);
+    };
+    expect(await run({})).toEqual([]);
+    const filtered = await run({ from: '2026-01-01', to: '2026-01-31', status: 'NOT_SPLIT' });
+    expect(filtered).toHaveLength(3);
+    expect(filtered.join(' ')).toMatch(/NOT EXISTS/);
   });
 });

@@ -11,6 +11,8 @@ import { api, errorMessage, fetcher } from '@/lib/api';
 import { useMe } from '@/lib/session';
 import type { Beneficiary, Rule, Wallet } from '@/lib/types';
 import { useForm } from '@/lib/use-form';
+import { catLabel } from '@/lib/categories';
+import type { Page } from '@/lib/types';
 import { useConfirm, useToast } from './feedback';
 
 /** Board Split Rules: web 6057:29667 + create 6170:42046; phone 6334:11769, details 6501:16077, create 6579:11908. */
@@ -83,6 +85,7 @@ export function RulesScreen() {
   const editId = params.get('edit');
   const open = params.get('new') === '1' || !!editId;
   const editing = data.data?.find((r) => r.id === editId);
+  const viewing = data.data?.find((r) => r.id === params.get('view'));
   const go = (s: string) => router.replace(`/rules${s}`, { scroll: false });
   const rows = (data.data ?? []).filter((r) => byFilter(r, filter) && (!q || `${r.name} ${r.destinationName}`.toLowerCase().includes(q.toLowerCase())));
 
@@ -146,7 +149,7 @@ export function RulesScreen() {
                     <div key={r.id} className="grid h-[50px] grid-cols-[14px_1.6fr_1.9fr_88px_164px_137px_96px] items-center gap-[28px] border-b border-[#e4e4e4] px-[14px] text-[14px] text-[#171918] last:border-b-0">
                       <span className="size-[14px] rounded-[3px] border border-[#e4e4e4]" aria-hidden />
                       <span className="flex min-w-0 items-center gap-[8px]">
-                        <span className="truncate">{r.name}</span>
+                        <button type="button" onClick={() => go(`?view=${r.id}`)} aria-label={`View ${r.name}`} className="truncate text-left hover:underline">{r.name}</button>
                         {r.status !== 'ACTIVE' && <span className="shrink-0 rounded-[20px] bg-[#f1f2f4] px-[6px] py-[2px] text-[12px] text-[#555653]">{r.status === 'DRAFT' ? 'Draft' : 'Paused'}</span>}
                       </span>
                       <span className="truncate">{r.destinationName}</span>
@@ -179,6 +182,7 @@ export function RulesScreen() {
           </section>
         </div>
       </div>
+      {viewing && <RuleDetail rule={viewing} onClose={() => go('')} />}
       {open && (editId ? editing ? <RuleModal initial={editing} onClose={() => go('')} onSaved={() => data.mutate()} /> : null : <RuleModal onClose={() => go('')} onSaved={() => data.mutate()} preset={params.get('wallet') ? { type: 'WALLET', id: params.get('wallet')! } : params.get('beneficiary') ? { type: 'BENEFICIARY', id: params.get('beneficiary')! } : undefined} />)}
     </>
   );
@@ -322,6 +326,90 @@ function PlanPreview({ data }: { data: ReturnType<typeof useRules> }) {
 const field = 'h-[60px] w-full rounded-[12px] border border-[#d0d5dd] bg-white px-[14px] text-[16px] text-[#101828] outline-none placeholder:text-[#667085] focus:border-[#33a7f5] disabled:bg-[#f9fafb]';
 const lbl = 'mb-[8px] block text-[14px] font-medium text-[#344054]';
 
+interface RuleExecution {
+  id: string;
+  runId: string;
+  status: string;
+  reason: string | null;
+  destinationName: string;
+  amountKobo: number;
+  requestedKobo: number;
+  salaryKobo: number;
+  receivedAt: string;
+}
+
+/** Full configuration of one rule plus every time a split run considered it (FR-17). */
+function RuleDetail({ rule, onClose }: { rule: Rule; onClose: () => void }) {
+  const [pageNo, setPageNo] = useState(1);
+  const { data, error, mutate } = useSWR<Page<RuleExecution>>(`/rules/${rule.id}/executions?page=${pageNo}&pageSize=10`, fetcher);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    addEventListener('keydown', k);
+    return () => removeEventListener('keydown', k);
+  }, [onClose]);
+  const config: [string, string][] = [
+    ['Destination', `${rule.destinationName} (${rule.destinationType === 'WALLET' ? 'wallet' : 'beneficiary'})`],
+    ['Method', method(rule)],
+    ['Priority', String(rule.priority)],
+    ['Status', rule.status === 'ACTIVE' ? 'Active' : rule.status === 'PAUSED' ? 'Paused' : 'Draft (not running)'],
+  ];
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 md:items-center" role="dialog" aria-modal aria-labelledby="rule-detail-title" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[20px] bg-white md:w-[620px] md:rounded-[20px]">
+        <div className="flex items-center justify-between px-[24px] py-[16px]">
+          <h2 id="rule-detail-title" className="text-[20px] font-medium text-[#171918]">{rule.name}</h2>
+          <button type="button" aria-label="Close" onClick={onClose} className="flex size-[44px] items-center justify-center">
+            <Image src="/figma/x-close.svg" alt="" width={24} height={24} />
+          </button>
+        </div>
+        <div className="overflow-y-auto px-[24px] pb-[24px]">
+          <dl className="divide-y divide-[#e4e4e4] rounded-[12px] border border-[#e4e4e4] text-[14px]">
+            {config.map(([k, val]) => (
+              <div key={k} className="flex justify-between gap-[12px] px-[14px] py-[10px]">
+                <dt className="text-[#555653]">{k}</dt>
+                <dd className="text-right font-medium text-[#171918]">{val}</dd>
+              </div>
+            ))}
+          </dl>
+          <h3 className="mb-[8px] mt-[20px] text-[16px] text-[#171918]">Execution history</h3>
+          {error ? (
+            <Retry msg={errorMessage(error)} retry={() => mutate()} />
+          ) : !data ? (
+            <div className="skeleton h-[60px] rounded-[8px]" />
+          ) : !data.items.length ? (
+            <p className="rounded-[12px] bg-[#f5f5f5] px-[14px] py-[16px] text-[14px] text-[#555653]">This rule has not run yet. It runs when a salary is confirmed.</p>
+          ) : (
+            <>
+              <ul className="divide-y divide-[#e4e4e4] rounded-[12px] border border-[#e4e4e4] text-[14px]">
+                {data.items.map((x) => (
+                  <li key={x.id} className="px-[14px] py-[10px]">
+                    <div className="flex items-center justify-between gap-[12px]">
+                      <Link href={`/splits/${x.runId}`} className="text-[#175cd3] hover:underline">{new Date(x.receivedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })} salary of {naira(x.salaryKobo)}</Link>
+                      <span className="font-medium tabular-nums">{naira(x.amountKobo)}</span>
+                    </div>
+                    <p className="mt-[2px] text-[13px] text-[#555653]">
+                      {x.status === 'SUCCESS' ? 'Paid' : x.status === 'PENDING' ? 'Pending' : x.status === 'FAILED' ? 'Failed' : 'Skipped'}
+                      {x.requestedKobo !== x.amountKobo ? ` · requested ${naira(x.requestedKobo)}` : ''}
+                      {x.reason ? ` · ${x.reason}` : ''}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+              {data.totalPages > 1 && (
+                <div className="mt-[8px] flex items-center justify-between text-[13px]">
+                  <button type="button" disabled={pageNo <= 1} onClick={() => setPageNo(pageNo - 1)} className="rounded-[8px] border border-[#e4e4e4] px-[10px] py-[6px] disabled:opacity-40">Previous</button>
+                  <span>Page {data.page} of {data.totalPages}</span>
+                  <button type="button" disabled={pageNo >= data.totalPages} onClick={() => setPageNo(pageNo + 1)} className="rounded-[8px] border border-[#e4e4e4] px-[10px] py-[6px] disabled:opacity-40">Next</button>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function RuleModal({ initial, preset, onClose, onSaved }: { initial?: Rule; preset?: { type: 'WALLET' | 'BENEFICIARY'; id: string }; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
   const { me } = useMe();
@@ -352,30 +440,82 @@ function RuleModal({ initial, preset, onClose, onSaved }: { initial?: Rule; pres
   }, [onClose]);
   const options = v.type === 'WALLET' ? (wallets ?? []).map((w) => ({ id: w.id, label: `${w.name} (current bal: ${formatNaira(w.balanceKobo)})` })) : (bens ?? []).map((b) => ({ id: b.id, label: `${b.name} (${b.bankName} •••• ${b.accountLast4})` }));
   const verified = me.kycStatus === 'APPROVED';
+  const [review, setReview] = useState(false);
 
-  async function save(e: React.FormEvent) {
+  function values() {
+    const n = Number(v.amount.replace(/,/g, ''));
+    const value = Number.isFinite(n) ? Math.round(n * 100) : NaN;
+    return { name: v.name.trim(), destinationType: v.type, destinationId: v.dest, method: v.method, value, priority: Number(v.priority) };
+  }
+
+  /** New rules are reviewed first: nothing is saved until the user chooses to keep a draft or to activate. */
+  async function toReview(e: React.FormEvent) {
     e.preventDefault();
+    if (initial) return save(e, false);
+    const ok = await f.submit(values(), async () => true);
+    if (ok) setReview(true);
+  }
+
+  async function save(e: React.FormEvent | null, activate: boolean) {
+    e?.preventDefault();
     const n = Number(v.amount.replace(/,/g, ''));
     const value = Number.isFinite(n) ? Math.round(n * 100) : NaN;
     const saved = await f.submit({ name: v.name.trim(), destinationType: v.type, destinationId: v.dest, method: v.method, value, priority: Number(v.priority) }, (d) =>
       api<Rule>(initial ? `/rules/${initial.id}` : '/rules', { method: initial ? 'PATCH' : 'POST', body: d }),
     );
     if (!saved) return;
-    if (!initial && verified) {
+    if (!initial && activate && verified) {
       try {
         await api(`/rules/${saved.id}/activate`, { method: 'POST' });
         toast('ok', 'Rule is active. It runs on your next salary.');
       } catch (err) {
         toast('bad', `Rule saved as a draft: ${errorMessage(err)}`);
       }
-    } else toast('ok', initial ? 'Rule saved' : 'Rule saved as a draft. It can run once your identity is verified.');
+    } else toast('ok', initial ? 'Rule saved' : 'Rule saved as a draft. It will not run until you activate it.');
     onSaved();
     onClose();
   }
 
+  if (review) {
+    const dest = v.type === 'WALLET' ? (wallets ?? []).find((w) => w.id === v.dest) : (bens ?? []).find((b) => b.id === v.dest);
+    const rows: [string, string][] = [
+      ['Rule name', v.name.trim()],
+      ['Destination', dest ? dest.name : '—'],
+      ['Category', dest ? catLabel(dest.category) : '—'],
+      ['Allocation method', v.method === 'FIXED' ? 'Fixed amount' : 'Percentage of salary'],
+      ['Allocation value', v.method === 'FIXED' ? formatNaira(draftValue) : `${v.amount}%`],
+      ['Priority', `${v.priority} (1 runs first)`],
+    ];
+    return (
+      <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 md:items-center" role="dialog" aria-modal aria-labelledby="rule-title">
+        <div className="flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[20px] bg-white md:w-[520px] md:rounded-[20px]">
+          <div className="px-[24px] pb-[12px] pt-[32px] text-center">
+            <h2 id="rule-title" className="text-[22px] font-medium text-[#171918]">Review your rule</h2>
+            <p className="mt-[6px] text-[14px] text-[#555653]">Nothing moves until you confirm. You can keep it as a draft instead.</p>
+          </div>
+          <dl className="mx-[24px] divide-y divide-[#e4e4e4] overflow-y-auto rounded-[12px] border border-[#e4e4e4] text-[14px]">
+            {rows.map(([k, val]) => (
+              <div key={k} className="flex justify-between gap-[12px] px-[14px] py-[10px]">
+                <dt className="text-[#555653]">{k}</dt>
+                <dd className="text-right font-medium text-[#171918]">{val}</dd>
+              </div>
+            ))}
+          </dl>
+          {!verified && <p role="note" className="mx-[24px] mt-[12px] rounded-[12px] bg-[#fffaeb] px-[14px] py-[10px] text-[14px] text-[#93370d]">Your identity is not verified yet, so this rule cannot be activated. Save it as a draft and activate it once verification is complete.</p>}
+          {f.error && <p role="alert" className="mx-[24px] mt-[12px] rounded-[12px] bg-[#fef3f2] px-[14px] py-[10px] text-[14px] text-[#b42318]">{f.error}</p>}
+          <div className="grid grid-cols-3 gap-[8px] px-[24px] py-[24px]">
+            <button type="button" onClick={() => setReview(false)} disabled={f.busy} className="h-[52px] rounded-[12px] border border-[#d0d5dd] text-[15px] text-[#344054]">Edit</button>
+            <button type="button" onClick={() => save(null, false)} disabled={f.busy} className="h-[52px] rounded-[12px] border border-[#d0d5dd] text-[15px] text-[#344054]">Save as draft</button>
+            <button type="button" onClick={() => save(null, true)} disabled={f.busy || !verified} className="h-[52px] rounded-[12px] bg-[#33a7f5] text-[15px] text-white disabled:opacity-50">{f.busy ? 'Saving…' : 'Confirm and activate'}</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 md:items-center" role="dialog" aria-modal aria-labelledby="rule-title" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <form noValidate onSubmit={save} className="flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[20px] bg-white md:w-[678px] md:rounded-[20px]">
+      <form noValidate onSubmit={toReview} className="flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[20px] bg-white md:w-[678px] md:rounded-[20px]">
         <div className="relative px-[24px] pb-[20px] pt-[40px] text-center" style={{ background: 'linear-gradient(180deg,#f1f1f1,#fff)' }}>
           <h2 id="rule-title" className="text-[24px] font-medium text-[#171918]">{initial ? 'Edit Split Rule' : 'Create Split Rule'}</h2>
           <p className="mt-[6px] text-[14px] text-[#171918]">Configure automatic distribution of incoming funds according</p>
@@ -462,7 +602,7 @@ function RuleModal({ initial, preset, onClose, onSaved }: { initial?: Rule; pres
         </div>
         <div className="border-t border-[#e4e4e4] px-[24px] py-[24px]">
           <button type="submit" disabled={f.busy || locked} className="flex h-[60px] w-full items-center justify-center rounded-[12px] bg-[#33a7f5] text-[16px] font-medium text-white disabled:opacity-60">
-            {f.busy ? 'Saving…' : initial ? 'Save Changes' : verified ? 'Activate Split Rule' : 'Save Split Rule'}
+            {f.busy ? 'Saving…' : initial ? 'Save Changes' : 'Review Split Rule'}
           </button>
         </div>
       </form>

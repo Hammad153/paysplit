@@ -95,7 +95,7 @@ export class ActivityService {
 
   async dashboard(user: User) {
     const m = this.tx.manager;
-    const [salaryAcc, walletAccs, wallets, rules, account, lastPayment, recent, flow] = await Promise.all([
+    const [salaryAcc, walletAccs, wallets, rules, account, lastPayment, recent, flow, totals] = await Promise.all([
       m.getRepository(LedgerAccount).findOneBy({ code: `user:${user.id}:salary` }),
       m.getRepository(LedgerAccount).find({ where: { userId: user.id, kind: 'WALLET' } }),
       m.getRepository(Wallet).find({ where: { userId: user.id, archivedAt: IsNull() }, order: { createdAt: 'ASC' } }),
@@ -112,6 +112,13 @@ export class ActivityService {
           GROUP BY 1 ORDER BY 1`,
         [user.id],
       ) as Promise<Array<{ month: string; wallets: string; beneficiaries: string; salary: string }>>,
+      // All-time figures from authoritative records: confirmed salary receipts, and run items that actually succeeded.
+      m.query(
+        `SELECT (SELECT COALESCE(SUM(amount_kobo),0) FROM salary_payments WHERE user_id = $1)::bigint AS received,
+                (SELECT COALESCE(SUM(i.amount_kobo),0) FROM split_run_items i JOIN split_runs r ON r.id = i.run_id
+                  WHERE r.user_id = $1 AND i.status = 'SUCCESS')::bigint AS allocated`,
+        [user.id],
+      ) as Promise<Array<{ received: string; allocated: string }>>,
     ]);
     const balances = new Map(walletAccs.map((a) => [a.walletId, a.balanceKobo]));
     const active = rules.filter((r) => r.status === 'ACTIVE');
@@ -127,6 +134,8 @@ export class ActivityService {
       walletCount: wallets.length,
       walletsWithTarget: wallets.filter((w) => w.targetKobo).length,
       activeRuleCount: active.length,
+      totalSalaryReceivedKobo: Number(totals[0]?.received ?? 0),
+      totalAllocatedKobo: Number(totals[0]?.allocated ?? 0),
       lastSalaryKobo: baseline,
       plannedAllocationKobo: planned,
       partition: { baselineKobo: baseline, walletsKobo: toWallets, beneficiariesKobo: planned - toWallets, remainingKobo: Math.max(0, baseline - planned) },
