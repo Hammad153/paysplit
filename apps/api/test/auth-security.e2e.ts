@@ -67,3 +67,46 @@ describe('password changes end older credentials', () => {
     expect(login.status).toBe(200);
   });
 });
+
+describe('registration collects the password (FR-01)', () => {
+  const body = (email: string, password = PASSWORD) => ({ firstName: 'Ada', lastName: 'Obi', email, password, confirmPassword: password });
+  const codeFor = async (email: string) => {
+    const user = await h.ds.getRepository(User).findOneByOrFail({ email });
+    await h.ds.getRepository(EmailCode).update({ userId: user.id, purpose: 'VERIFY' }, { codeHash: sha256('135790') });
+    return user;
+  };
+
+  it('stores a hashed password at registration and signs in right after verification, with no later password step', async () => {
+    const email = `reg-${Date.now()}@example.test`;
+    expect((await post('/auth/register', body(email))).status).toBe(201);
+    const user = await codeFor(email);
+    expect(user.passwordHash).toMatch(/^\$argon2/);
+    expect(user.passwordHash).not.toContain(PASSWORD);
+    expect((await post('/auth/login', { email, password: PASSWORD })).status).toBe(403); // not verified yet
+    expect((await post('/auth/verify-email', { email, code: '135790' })).status).toBe(201);
+    expect((await post('/auth/login', { email, password: PASSWORD })).status).toBe(200);
+  });
+
+  it('refuses mismatched or weak passwords', async () => {
+    const email = `weak-${Date.now()}@example.test`;
+    expect((await post('/auth/register', { ...body(email), confirmPassword: 'Other-Passw0rd!' })).status).toBe(422);
+    expect((await post('/auth/register', body(email, 'short'))).status).toBe(422);
+  });
+
+  it('lets the real owner take over an unverified registration, but never touches a verified account', async () => {
+    const email = `squat-${Date.now()}@example.test`;
+    await post('/auth/register', body(email, 'Squatter-Passw0rd!'));
+    await h.ds.getRepository(EmailCode).update({ purpose: 'VERIFY' }, { createdAt: new Date(Date.now() - 5 * 60_000) });
+    await post('/auth/register', body(email, 'Owner-Passw0rd!1'));
+    await codeFor(email);
+    await post('/auth/verify-email', { email, code: '135790' });
+    expect((await post('/auth/login', { email, password: 'Squatter-Passw0rd!' })).status).toBe(401);
+    expect((await post('/auth/login', { email, password: 'Owner-Passw0rd!1' })).status).toBe(200);
+
+    // A verified account is never changed by a later registration with the same email.
+    const same = await post('/auth/register', body(email, 'Attacker-Passw0rd!1'));
+    expect(same.status).toBe(201);
+    expect((await post('/auth/login', { email, password: 'Attacker-Passw0rd!1' })).status).toBe(401);
+    expect((await post('/auth/login', { email, password: 'Owner-Passw0rd!1' })).status).toBe(200);
+  });
+});

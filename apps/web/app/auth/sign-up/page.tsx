@@ -7,17 +7,17 @@ import { AuthModal, PrimaryButton, SwitchLine } from '@/components/auth/modal';
 import { api } from '@/lib/api';
 import { useForm } from '@/lib/use-form';
 
-/** Figma "Modal" 6016:25789 — Create an account. The password is set after the email code (set-password). */
+/** Figma "Modal" 6016:25789 — Create an account. Password and confirmation are collected here (FR-01). */
 export default function Page() {
   const router = useRouter();
   const f = useForm(registerSchema);
-  const [v, setV] = useState({ firstName: '', lastName: '', email: '' });
+  const [v, setV] = useState({ firstName: '', lastName: '', email: '', password: '', confirmPassword: '' });
   const set = (k: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement>) => (setV({ ...v, [k]: e.target.value }), f.clearField(k));
 
   return (
     <AuthModal
       title="Open your PaySplit account"
-      sub="Tell us who you are to receive a verification code"
+      sub="Minimum 8 characters, with at least one letter and one number"
       error={f.error}
       onSubmit={async (e) => {
         e.preventDefault();
@@ -37,6 +37,8 @@ export default function Page() {
           <AuthField label="Last Name" placeholder="e.g. Okafor" autoComplete="family-name" maxLength={120} value={v.lastName} onChange={set('lastName')} error={f.fieldErrors.lastName} />
         </div>
         <AuthField label="Email Address" type="email" inputMode="email" placeholder="you@company.com" autoComplete="email" maxLength={254} value={v.email} onChange={set('email')} error={f.fieldErrors.email} />
+        <AuthField label="Password" password placeholder="Create a password" autoComplete="new-password" maxLength={128} value={v.password} onChange={set('password')} error={f.fieldErrors.password} />
+        <AuthField label="Confirm password" password placeholder="Re-enter password" autoComplete="new-password" maxLength={128} value={v.confirmPassword} onChange={set('confirmPassword')} error={f.fieldErrors.confirmPassword} />
       </div>
     </AuthModal>
   );

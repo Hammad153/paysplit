@@ -26,7 +26,7 @@ function Verify() {
       onSubmit={async (e) => {
         e.preventDefault();
         const ok = await f.submit({ email, code }, (d) => api('/auth/verify-email', { method: 'POST', body: d }));
-        if (ok !== undefined) router.replace('/auth/set-password');
+        if (ok !== undefined) router.replace('/auth/welcome');
       }}
     >
       <div className="flex w-full flex-col items-start gap-[16px] pb-[24px]">

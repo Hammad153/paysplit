@@ -50,11 +50,18 @@ const nigerianPhoneField = z
   .transform((value) => normalisePhone(value) ?? value)
   .pipe(z.string().regex(/^0\d{10}$/, 'Enter a valid Nigerian mobile number'));
 
-export const registerSchema = z.object({
-  firstName: personNameField,
-  lastName: personNameField,
-  email: emailAddressField,
-});
+export const registerSchema = z
+  .object({
+    firstName: personNameField,
+    lastName: personNameField,
+    email: emailAddressField,
+    password: strongPasswordField,
+    confirmPassword: z.string(),
+  })
+  .refine((payload) => payload.password === payload.confirmPassword, {
+    path: ['confirmPassword'],
+    message: 'Passwords do not match',
+  });
 export type RegisterInput = z.infer<typeof registerSchema>;
 
 export const loginSchema = z.object({

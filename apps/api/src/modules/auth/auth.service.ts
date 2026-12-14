@@ -68,9 +68,15 @@ export class AuthService {
   }
 
   async register(input: RegisterInput, meta: SessionMeta) {
+    const passwordHash = await this.hashPassword(input.password);
     const existingUser = await this.txService.manager.getRepository(User).findOne({ where: { email: input.email } });
     if (existingUser) {
+      // A verified account is never changed by a later sign-up. An unverified one is taken over by whoever can
+      // still prove they own the mailbox: the password only becomes usable after the emailed code is entered.
       if (!existingUser.emailVerifiedAt) {
+        await this.txService.manager
+          .getRepository(User)
+          .update({ id: existingUser.id }, { passwordHash, firstName: input.firstName, lastName: input.lastName });
         await this.issueOtpCode(existingUser, 'VERIFY');
       }
       return { email: input.email };
@@ -83,7 +89,7 @@ export class AuthService {
           email: input.email,
           firstName: input.firstName,
           lastName: input.lastName,
-          passwordHash: null,
+          passwordHash,
           country: 'NG',
         }),
       );

@@ -12,15 +12,23 @@ describe('normalisePhone', () => {
   it.each(['8031234567', '080312345678', '+44 7700 900123', '0803123456a', ''])('rejects %s', (raw) => expect(normalisePhone(raw)).toBeNull());
 });
 
-describe('registerSchema', () => {
-  it('accepts name and email, with no password (FR-01 via the design)', () => {
-    expect(registerSchema.parse({ firstName: 'Ada', lastName: 'Obi', email: ' ADA@Example.com ' }).email).toBe('ada@example.com');
+describe('registerSchema (FR-01: the form collects the password)', () => {
+  const ok = { firstName: 'Ada', lastName: 'Obi', email: ' ADA@Example.com ', password: 'Passw0rd!', confirmPassword: 'Passw0rd!' };
+  it('accepts a complete form and normalises the email', () => {
+    expect(registerSchema.parse(ok).email).toBe('ada@example.com');
   });
-  it('drops a password if one is sent', () => {
-    expect(registerSchema.parse({ firstName: 'Ada', lastName: 'Obi', email: 'ada@example.com', password: 'x' })).not.toHaveProperty('password');
+  it('requires a password that meets the rules', () => {
+    expect(registerSchema.safeParse({ ...ok, password: undefined, confirmPassword: undefined }).success).toBe(false);
+    expect(registerSchema.safeParse({ ...ok, password: 'short1', confirmPassword: 'short1' }).success).toBe(false);
+    expect(registerSchema.safeParse({ ...ok, password: 'onlyletters', confirmPassword: 'onlyletters' }).success).toBe(false);
   });
-  it('rejects a phone number in the email field', () => expect(registerSchema.safeParse({ firstName: 'Ada', lastName: 'Obi', email: '08031234567' }).success).toBe(false));
-  it('rejects a short name', () => expect(registerSchema.safeParse({ firstName: 'A', lastName: 'Obi', email: 'ada@example.com' }).success).toBe(false));
+  it('rejects a confirmation that does not match, on the confirm field', () => {
+    const r = registerSchema.safeParse({ ...ok, confirmPassword: 'Different1' });
+    expect(r.success).toBe(false);
+    expect(!r.success && r.error.issues[0]?.path).toEqual(['confirmPassword']);
+  });
+  it('rejects a phone number in the email field', () => expect(registerSchema.safeParse({ ...ok, email: '08031234567' }).success).toBe(false));
+  it('rejects a short name', () => expect(registerSchema.safeParse({ ...ok, firstName: 'A' }).success).toBe(false));
 });
 
 describe('setPasswordSchema', () => {

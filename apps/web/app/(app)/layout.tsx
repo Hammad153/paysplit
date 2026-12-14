@@ -11,7 +11,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
   useEffect(() => {
     if (data?.role === 'ADMIN') router.replace('/admin');
-    // Sign-up takes no password; one that verified but left before choosing it finishes that first.
+    // Accounts created before sign-up collected a password finish that step first.
     else if (data && !data.hasPassword) router.replace('/auth/set-password');
   }, [data, router]);
 
