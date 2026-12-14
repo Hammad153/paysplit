@@ -58,3 +58,14 @@ describe('sandbox-only configuration', () => {
     expect(env({ APP_ENV: 'staging', SMTP_HOST: '' })).toThrow(/SMTP_HOST/);
   });
 });
+
+describe('DISABLE_RATE_LIMIT (browser acceptance runs only)', () => {
+  it('is off by default and allowed locally', () => {
+    expect(env({ APP_ENV: 'local' })().DISABLE_RATE_LIMIT).toBe(false);
+    expect(env({ APP_ENV: 'local', DISABLE_RATE_LIMIT: 'true' })().DISABLE_RATE_LIMIT).toBe(true);
+  });
+  it('is refused in staging and production', () => {
+    for (const APP_ENV of ['staging', 'production'])
+      expect(env({ APP_ENV, DISABLE_RATE_LIMIT: 'true' })).toThrow(/rate limiting cannot be disabled/);
+  });
+});

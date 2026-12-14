@@ -40,7 +40,10 @@ export class AppModule {
           },
         }),
         TypeOrmModule.forRoot(dataSourceOptions(env.DATABASE_URL, env.DATABASE_SSL)),
-        ThrottlerModule.forRoot([{ ttl: 60_000, limit: env.APP_ENV === 'test' ? 10_000 : 120 }]),
+        ThrottlerModule.forRoot({
+          throttlers: [{ ttl: 60_000, limit: env.APP_ENV === 'test' ? 10_000 : 120 }],
+          skipIf: () => env.DISABLE_RATE_LIMIT,
+        }),
         CoreModule,
         AuthModule,
         OnboardingModule,

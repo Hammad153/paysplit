@@ -1,29 +1,33 @@
 import type { Metadata, Viewport } from "next";
-import { Arimo, DM_Sans, Inter, Poppins } from "next/font/google";
+import localFont from "next/font/local";
 import type { ReactNode } from "react";
 import { FeedbackProvider } from "@/components/feedback";
 import "./globals.css";
 
-const inter = Inter({
-  subsets: ["latin"],
+// Latin subsets of Inter, Arimo, Poppins and DM Sans (all SIL OFL), self-hosted so builds never depend on Google Fonts.
+const inter = localFont({
+  src: "./fonts/inter.woff2",
+  weight: "400 700",
   variable: "--font-inter",
   display: "swap",
 });
-const arimo = Arimo({
-  subsets: ["latin"],
+const arimo = localFont({
+  src: "./fonts/arimo-400.woff2",
   weight: "400",
   variable: "--font-arimo",
   display: "swap",
 });
-const poppins = Poppins({
-  subsets: ["latin"],
-  weight: ["400", "500"],
+const poppins = localFont({
+  src: [
+    { path: "./fonts/poppins-400.woff2", weight: "400" },
+    { path: "./fonts/poppins-500.woff2", weight: "500" },
+  ],
   variable: "--font-poppins",
   display: "swap",
 });
-const dmSans = DM_Sans({
-  subsets: ["latin"],
-  weight: ["400", "500"],
+const dmSans = localFont({
+  src: "./fonts/dm-sans.woff2",
+  weight: "400 500",
   variable: "--font-dm-sans",
   display: "swap",
 });

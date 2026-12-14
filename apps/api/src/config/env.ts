@@ -40,6 +40,11 @@ const envSchema = z
       .enum(['true', 'false'])
       .default('true')
       .transform((flag) => flag === 'true'),
+    // Browser acceptance runs share one client address, so they switch the limiter off. Refused when deployed.
+    DISABLE_RATE_LIMIT: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((flag) => flag === 'true'),
     MAX_TRANSFER_KOBO: z.coerce.number().int().default(500_000_000),
     DAILY_TRANSFER_LIMIT_KOBO: z.coerce.number().int().default(1_000_000_000),
   })
@@ -70,6 +75,7 @@ const envSchema = z
     if (config.KYC_PROVIDER === 'dojah' && new URL(config.DOJAH_BASE_URL).hostname !== 'sandbox.dojah.io')
       ctx.addIssue({ code: 'custom', path: ['DOJAH_BASE_URL'], message: 'only the Dojah sandbox (sandbox.dojah.io) is allowed' });
     if (deployed) {
+      if (config.DISABLE_RATE_LIMIT) ctx.addIssue({ code: 'custom', path: ['DISABLE_RATE_LIMIT'], message: 'rate limiting cannot be disabled in deployed environments' });
       if (config.PAYMENT_PROVIDER === 'noop') ctx.addIssue({ code: 'custom', path: ['PAYMENT_PROVIDER'], message: 'the noop payment adapter is not allowed in deployed environments' });
       if (config.KYC_PROVIDER === 'noop') ctx.addIssue({ code: 'custom', path: ['KYC_PROVIDER'], message: 'the noop KYC adapter is not allowed in deployed environments' });
       if (config.MAIL_PROVIDER === 'log') ctx.addIssue({ code: 'custom', path: ['MAIL_PROVIDER'], message: 'the log mail adapter is not allowed in deployed environments (use smtp or resend)' });
