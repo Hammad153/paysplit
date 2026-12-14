@@ -7,6 +7,7 @@ type Handler = (data: any) => Promise<void>;
 
 export const JOB = {
   processEvent: 'process-provider-event',
+  sweepEvents: 'sweep-provider-events',
   sendTransfer: 'send-transfer',
   sendEmail: 'send-email',
   createCollectionAccount: 'create-collection-account',
@@ -89,11 +90,13 @@ export class JobsService implements OnApplicationBootstrap, OnModuleDestroy {
     );
     const q = this.q();
     await q.upsertJobScheduler('sweep', { every: 5 * 60_000 }, { name: JOB.sweepUnsplit });
+    await q.upsertJobScheduler('sweep-events', { every: 5 * 60_000 }, { name: JOB.sweepEvents });
     await q.upsertJobScheduler('reconcile', { every: 10 * 60_000 }, { name: JOB.reconcileTransfers });
     await q.upsertJobScheduler('reminders', { pattern: '0 8 * * *', tz: 'Africa/Lagos' }, { name: JOB.upcomingSalaryReminders });
     await q.upsertJobScheduler('monthly', { pattern: '0 9 1 * *', tz: 'Africa/Lagos' }, { name: JOB.monthlySummary });
     // Free hosting sleeps; catch up on anything missed while we were down.
     await q.add(JOB.sweepUnsplit, {}, { removeOnComplete: true });
+    await q.add(JOB.sweepEvents, {}, { removeOnComplete: true });
     await q.add(JOB.reconcileTransfers, {}, { removeOnComplete: true });
     this.logger.log('worker started');
   }

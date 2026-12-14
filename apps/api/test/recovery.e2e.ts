@@ -87,3 +87,42 @@ describe('webhook redelivery', () => {
     expect(Number(salary[0].balance_kobo)).toBe(20_000);
   });
 });
+
+describe('payout retries never create a second payout', () => {
+  it('an ambiguous answer is reconciled and any resend reuses the same provider reference', async () => {
+    const u = await createUser(h);
+    const ben = await api(h, u).post('/beneficiaries', { bankCode: '058', accountNumber: String(3_000_000_000 + Math.floor(Math.random() * 1e8)), name: 'Dad', category: 'FAMILY' });
+    const rule = await api(h, u).post('/rules', { name: 'Dad', destinationType: 'BENEFICIARY', destinationId: ben.body.id, method: 'FIXED', value: 10_000, priority: 1 });
+    expect((await api(h, u).post(`/rules/${rule.body.id}/activate`)).status).toBe(200);
+    const calls = h.provider.transferCalls.length;
+    vi.spyOn(h.provider, 'transfer').mockImplementationOnce(async (i) => {
+      h.provider.transferCalls.push(i.reference);
+      return { state: 'unknown', reason: 'timeout' };
+    });
+    expect((await postWebhook(h, chargeSuccess(u.customerCode, 50_000))).status).toBe(200);
+    const t = await h.ds.getRepository(Transfer).findOneByOrFail({ userId: u.user.id });
+    expect(t.status).toBe('UNCONFIRMED');
+
+    // The provider has no record: resending is safe, and must use the very same reference.
+    h.provider.verifyOutcomes.set(t.reference, () => ({ state: 'not_found' }));
+    await h.ds.query(`UPDATE transfers SET next_check_at = now() - interval '1 minute' WHERE id = $1`, [t.id]);
+    await h.app.get(TransfersService).reconcile();
+
+    const sent = h.provider.transferCalls.slice(calls);
+    expect(sent).toEqual([t.reference, t.reference]);
+    expect(new Set(sent).size).toBe(1);
+    vi.restoreAllMocks();
+  });
+
+  it('once the provider reports success, further reconciliation sends nothing', async () => {
+    const { transfer } = await userWithOnePayout();
+    h.provider.verifyOutcomes.set(transfer.reference, () => ({ state: 'success', providerRef: 'TRF_done' }));
+    await h.ds.query(`UPDATE transfers SET next_check_at = now() - interval '1 minute' WHERE id = $1`, [transfer.id]);
+    await h.app.get(TransfersService).reconcile();
+    const before = h.provider.transferCalls.length;
+    await h.app.get(TransfersService).reconcile();
+    await h.app.get(TransfersService).apply(transfer.reference, { state: 'not_found' }, 'reconcile');
+    expect(h.provider.transferCalls.length).toBe(before);
+    expect((await h.ds.getRepository(Transfer).findOneByOrFail({ id: transfer.id })).status).toBe('SUCCESS');
+  });
+});

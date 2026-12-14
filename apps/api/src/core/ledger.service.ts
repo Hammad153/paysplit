@@ -89,6 +89,15 @@ export class LedgerService {
   }
 
   private validatePostings(reference: string, postings: Posting[]): void {
+    if (postings.length < 2) {
+      throw new Error(`Ledger transaction ${reference} needs at least two postings`);
+    }
+    // Every entry must be an exact integer and so must the running totals: entries that cancel out can still
+    // pass through values JavaScript cannot represent exactly, so the sum of magnitudes is bounded too.
+    const magnitude = postings.reduce((acc, item) => acc + Math.abs(item.amountKobo), 0);
+    if (!Number.isSafeInteger(magnitude)) {
+      throw new Error(`Ledger transaction ${reference} exceeds the safe integer range`);
+    }
     const netSum = postings.reduce((acc, item) => acc + item.amountKobo, 0);
     if (netSum !== 0) {
       throw new Error(`Unbalanced ledger transaction ${reference}: ${netSum}`);

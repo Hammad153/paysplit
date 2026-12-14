@@ -123,15 +123,17 @@ export class AccountService implements OnModuleInit {
   async markAssigned(
     customerRef: string,
     accountDetails: { accountNumber: string; accountName: string; bankName: string },
-  ): Promise<void> {
-    await this.txService.manager
+  ): Promise<boolean> {
+    const result = await this.txService.manager
       .getRepository(CollectionAccount)
       .update({ providerCustomerCode: customerRef }, { ...accountDetails, status: 'ACTIVE', failureReason: null });
+    return (result.affected ?? 0) > 0;
   }
 
-  async markFailed(customerRef: string, reason: string): Promise<void> {
-    await this.txService.manager
+  async markFailed(customerRef: string, reason: string): Promise<boolean> {
+    const result = await this.txService.manager
       .getRepository(CollectionAccount)
       .update({ providerCustomerCode: customerRef }, { status: 'FAILED', failureReason: reason });
+    return (result.affected ?? 0) > 0;
   }
 }

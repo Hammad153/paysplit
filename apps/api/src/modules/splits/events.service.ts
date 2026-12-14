@@ -11,6 +11,8 @@ import { AccountService } from '../onboarding/account.service';
 import { SplitService } from './split.service';
 import { TransfersService } from './transfers.service';
 
+const ABANDON_AFTER_DAYS = 7;
+
 /**
  * Webhook pipeline: verify signature on raw bytes → store once (unique provider+event key) → 200 fast →
  * process in a job. Duplicate deliveries are no-ops. An admin test pay-in enters the same pipeline.
@@ -29,6 +31,36 @@ export class EventsService implements OnModuleInit {
 
   onModuleInit() {
     this.jobs.register(JOB.processEvent, (d: { eventId: string }) => this.process(d.eventId));
+    this.jobs.register(JOB.sweepEvents, () => this.sweep());
+  }
+
+  /**
+   * Durable recovery from our own database: any stored event that was never finished (queue was down,
+   * worker killed mid-job, customer or account not recorded yet) is processed again, without waiting for
+   * the provider to redeliver. Safe to run concurrently and repeatedly: process() claims an event atomically.
+   * An event that is still unrecoverable after a week is closed with a visible reason instead of retried forever.
+   */
+  async sweep(minAgeMs = 60_000) {
+    const abandoned = await this.tx.manager.query(
+      `UPDATE provider_events SET processed_at = now(), error = left('Abandoned after ' || $1::int || ' days: ' || coalesce(error, 'never processed'), 500)
+       WHERE processed_at IS NULL AND created_at < now() - ($1::int || ' days')::interval RETURNING id`,
+      [ABANDON_AFTER_DAYS],
+    );
+    if (returnedRows(abandoned).length) this.logger.warn(`abandoned ${returnedRows(abandoned).length} unrecoverable provider event(s)`);
+    const due = await this.tx.manager
+      .getRepository(ProviderEvent)
+      .createQueryBuilder('e')
+      .where('e.processed_at IS NULL')
+      .andWhere(`e.created_at < now() - (:ms || ' milliseconds')::interval`, { ms: String(minAgeMs) })
+      .orderBy('e.created_at', 'ASC')
+      .limit(100)
+      .getMany();
+    for (const e of due) await this.process(e.id).catch((err) => this.logger.warn(`sweep ${e.id}: ${err instanceof Error ? err.message : err}`));
+  }
+
+  /** Leaves the event unprocessed, with a reason, so the sweep tries again. */
+  private async defer(id: string, reason: string) {
+    await this.tx.manager.getRepository(ProviderEvent).update({ id }, { error: reason.slice(0, 500) });
   }
 
   async ingest(providerName: string, raw: Buffer | undefined, headers: Record<string, string | string[] | undefined>) {
@@ -87,7 +119,7 @@ export class EventsService implements OnModuleInit {
         case 'collection.received': {
           const acc = await this.tx.manager.getRepository(CollectionAccount).findOneBy({ providerCustomerCode: evt.customerRef });
           if (!acc) {
-            await this.finish(e.id, `No collection account for customer ${evt.customerRef}`);
+            await this.defer(e.id, `No collection account for customer ${evt.customerRef} yet`);
             return;
           }
           if (!Number.isSafeInteger(evt.amountKobo) || evt.amountKobo <= 0) {
@@ -118,10 +150,17 @@ export class EventsService implements OnModuleInit {
           await this.transfers.apply(evt.reference, { state: 'failed', providerRef: null, reason: evt.reason ?? (evt.type === 'transfer.reversed' ? 'Transfer reversed by the bank' : 'Transfer failed'), reversed: evt.type === 'transfer.reversed' }, 'webhook');
           break;
         case 'collection_account.assigned':
-          await this.accounts.markAssigned(evt.customerRef, { accountNumber: evt.accountNumber, accountName: evt.accountName, bankName: evt.bankName });
+          // The provider can announce the account before provisioning has saved the customer reference.
+          if (!(await this.accounts.markAssigned(evt.customerRef, { accountNumber: evt.accountNumber, accountName: evt.accountName, bankName: evt.bankName }))) {
+            await this.defer(e.id, `Collection account for customer ${evt.customerRef} not recorded yet`);
+            return;
+          }
           break;
         case 'collection_account.failed':
-          await this.accounts.markFailed(evt.customerRef, evt.reason);
+          if (!(await this.accounts.markFailed(evt.customerRef, evt.reason))) {
+            await this.defer(e.id, `Collection account for customer ${evt.customerRef} not recorded yet`);
+            return;
+          }
           break;
         case 'ignored':
           break;

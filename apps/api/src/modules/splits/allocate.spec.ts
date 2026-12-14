@@ -54,3 +54,18 @@ describe('allocate', () => {
     expect(total + r.remainingKobo).toBe(999_999);
   });
 });
+
+describe('allocate: never spends more than is available', () => {
+  const rule = (id: string, value: number, priority: number) => ({ id, name: id, method: 'FIXED' as const, value, priority, createdAt: new Date(0), destinationType: 'WALLET' as const, destinationId: id });
+
+  it('uses the smaller of the payment and the balance actually in the account', () => {
+    const { allocations, remainingKobo } = allocate(100_000, 60_000, [rule('a', 50_000, 1), rule('b', 50_000, 2)]);
+    expect(allocations.map((a) => a.status)).toEqual(['ALLOCATE', 'SKIPPED_INSUFFICIENT_FUNDS']);
+    expect(remainingKobo).toBe(10_000);
+  });
+
+  it('never allocates anything when the account holds nothing', () => {
+    const { allocations } = allocate(100_000, 0, [rule('a', 1, 1)]);
+    expect(allocations[0]!.status).toBe('SKIPPED_INSUFFICIENT_FUNDS');
+  });
+});

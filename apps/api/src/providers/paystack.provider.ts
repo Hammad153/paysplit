@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { callJson } from './http';
 import { Bank, CollectionAccountResult, NormalisedEvent, PaymentProvider, ProviderError, TransferOutcome } from './ports';
 
@@ -11,6 +11,9 @@ interface PaystackEnvelope<T> {
 const PAYSTACK_API_BASE = 'https://api.paystack.co';
 const BANK_CACHE_TTL_MS = 6 * 3600_000;
 const FAILED_TRANSFER_STATUSES = new Set(['failed', 'reversed', 'abandoned', 'rejected']);
+
+/** Stable key for events the provider gives no identifier for: the same bytes always map to the same key. */
+const bodyDigest = (rawBody: Buffer) => createHash('sha256').update(rawBody).digest('hex').slice(0, 32);
 
 /** Paystack payment adapter for DVAs, bank resolution, transfer recipients, and payouts. */
 export class PaystackPaymentProvider implements PaymentProvider {
@@ -234,7 +237,7 @@ export class PaystackPaymentProvider implements PaymentProvider {
       case 'dedicatedaccount.assign.failed':
         return {
           type: 'collection_account.failed',
-          eventKey: `dvafail:${eventData.customer?.customer_code}:${Date.now()}`,
+          eventKey: `dvafail:${eventData.customer?.customer_code}:${bodyDigest(rawBody)}`,
           customerRef: String(eventData.customer?.customer_code ?? ''),
           reason: 'Account assignment failed',
         };
@@ -259,7 +262,7 @@ export class PaystackPaymentProvider implements PaymentProvider {
       default:
         return {
           type: 'ignored',
-          eventKey: `${payload.event}:${eventData.id ?? eventData.reference ?? Date.now()}`,
+          eventKey: `${payload.event}:${eventData.id ?? eventData.reference ?? bodyDigest(rawBody)}`,
           providerType: payload.event,
         };
     }
