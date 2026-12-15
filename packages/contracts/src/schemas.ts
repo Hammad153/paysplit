@@ -27,11 +27,7 @@ export function normalisePhone(rawPhone: string): string | null {
   return /^0\d{10}$/.test(compact) ? compact : null;
 }
 
-const personNameField = z
-  .string()
-  .trim()
-  .min(2, 'Use at least 2 characters')
-  .max(120, 'Use at most 120 characters');
+const personNameField = z.string().trim().min(2, 'Use at least 2 characters').max(120, 'Use at most 120 characters');
 
 const emailAddressField = z.string().trim().toLowerCase().email('Enter a valid email address').max(254);
 
@@ -128,7 +124,10 @@ export type AdminProfileInput = z.infer<typeof adminProfileSchema>;
 export const kycIdentitySchema = z.object({
   idType: z.enum(ID_TYPES),
   idNumber: z.string().regex(/^\d{11}$/, 'BVN and NIN are 11 digits'),
-  dateOfBirth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD').optional(),
+  dateOfBirth: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD')
+    .optional(),
 });
 export type KycIdentityInput = z.infer<typeof kycIdentitySchema>;
 
@@ -237,11 +236,7 @@ export interface ApiError {
 
 export const supportRequestSchema = z.object({
   category: z.enum(SUPPORT_CATEGORIES),
-  message: z
-    .string()
-    .trim()
-    .min(10, 'Tell us a little more (at least 10 characters)')
-    .max(2000, 'Keep it under 2,000 characters'),
+  message: z.string().trim().min(10, 'Tell us a little more (at least 10 characters)').max(2000, 'Keep it under 2,000 characters'),
 });
 export type SupportRequestInput = z.infer<typeof supportRequestSchema>;
 

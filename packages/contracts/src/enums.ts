@@ -71,7 +71,12 @@ export const NOTIFICATION_KINDS = [
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
 /** Security, verification and failed-payment notices are always sent. Everything else can be switched off per category. */
-export const MANDATORY_NOTIFICATION_KINDS = ['WELCOME', 'KYC_RESULT', 'NEW_LOGIN', 'TRANSFER_FAILED'] as const satisfies readonly NotificationKind[];
+export const MANDATORY_NOTIFICATION_KINDS = [
+  'WELCOME',
+  'KYC_RESULT',
+  'NEW_LOGIN',
+  'TRANSFER_FAILED',
+] as const satisfies readonly NotificationKind[];
 export const OPTIONAL_NOTIFICATION_KINDS = NOTIFICATION_KINDS.filter(
   (kind) => !(MANDATORY_NOTIFICATION_KINDS as readonly string[]).includes(kind),
 ) as Exclude<NotificationKind, (typeof MANDATORY_NOTIFICATION_KINDS)[number]>[];

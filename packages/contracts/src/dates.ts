@@ -29,9 +29,7 @@ function buildClampedUtcDate(year: number, monthIndex: number, targetDay: number
  * clamping to the last day of shorter months. Used for display/reminders only.
  */
 export function nextSalaryDate(salaryDay: number, referenceDate: Date = new Date()): Date {
-  const todayUtc = new Date(
-    Date.UTC(referenceDate.getUTCFullYear(), referenceDate.getUTCMonth(), referenceDate.getUTCDate()),
-  );
+  const todayUtc = new Date(Date.UTC(referenceDate.getUTCFullYear(), referenceDate.getUTCMonth(), referenceDate.getUTCDate()));
   const currentMonthCandidate = buildClampedUtcDate(todayUtc.getUTCFullYear(), todayUtc.getUTCMonth(), salaryDay);
 
   if (currentMonthCandidate >= todayUtc) {

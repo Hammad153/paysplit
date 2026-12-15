@@ -48,7 +48,13 @@ export function previewRule(baseKobo: number, otherRules: PreviewRule[], draft: 
   const totalPercentBps =
     others.filter((r) => r.method === 'PERCENT').reduce((sum, r) => sum + r.value, 0) +
     (draft.method === 'PERCENT' && Number.isFinite(draft.value) ? draft.value : 0);
-  const empty = { amountKobo: 0, remainingBeforeKobo: Math.max(0, baseKobo), remainingAfterKobo: Math.max(0, baseKobo), shortfallKobo: 0, totalPercentBps };
+  const empty = {
+    amountKobo: 0,
+    remainingBeforeKobo: Math.max(0, baseKobo),
+    remainingAfterKobo: Math.max(0, baseKobo),
+    shortfallKobo: 0,
+    totalPercentBps,
+  };
 
   if (!Number.isFinite(draft.value) || draft.value <= 0) return { status: 'INCOMPLETE', ...empty };
   if (baseKobo <= 0) return { status: 'NO_BASELINE', ...empty };
@@ -67,7 +73,8 @@ export function previewRule(baseKobo: number, otherRules: PreviewRule[], draft: 
   const amountKobo = amountFor(baseKobo, draft);
   const result = { amountKobo, remainingBeforeKobo: remaining, totalPercentBps };
   if (totalPercentBps > FULL_SALARY_BPS) return { status: 'OVER_100_PERCENT', ...result, remainingAfterKobo: remaining, shortfallKobo: 0 };
-  if (amountKobo > remaining) return { status: 'EXCEEDS_REMAINING', ...result, remainingAfterKobo: remaining, shortfallKobo: amountKobo - remaining };
+  if (amountKobo > remaining)
+    return { status: 'EXCEEDS_REMAINING', ...result, remainingAfterKobo: remaining, shortfallKobo: amountKobo - remaining };
   return { status: 'OK', ...result, remainingAfterKobo: remaining - amountKobo, shortfallKobo: 0 };
 }
 
