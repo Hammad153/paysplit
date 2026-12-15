@@ -2,10 +2,27 @@
 
 **PaySplit** is a full-stack salary automation platform. Each verified user is assigned a dedicated virtual collection account; whenever a salary payment lands, active split rules execute deterministically in priority order—allocating fixed amounts or percentages into internal savings wallets and external bank beneficiaries, while leaving any unallocated remainder in the salary account.
 
-- **Local Web:** `http://localhost:3100`
-- **Local API:** `http://localhost:4100` (OpenAPI docs at `/docs`, health at `/health`)
-- **Admin Console:** `/admin/sign-in`
-- **Tool-Choice Writeup:** [TOOL_CHOICE.md](TOOL_CHOICE.md)
+| | |
+|---|---|
+| **Live app** | https://getpaysplit.vercel.app/ |
+| **Live API** | https://getpaysplit.onrender.com (health: `/health`, OpenAPI docs: `/docs`) |
+| **Admin console** | https://getpaysplit.vercel.app/admin/sign-in (credentials are held by the submitter; see "Assessor walkthrough") |
+| **Tool choices** | [TOOL_CHOICE.md](TOOL_CHOICE.md) |
+| **Demo video** | _Link to be added by the submitter_ |
+
+The Render free tier sleeps when idle, so the first request after a pause can take about a minute.
+
+## Implemented features
+
+- Email and password sign-up with confirmation, emailed verification code, sign-in, password reset, session management.
+- Nigerian identity verification (KYC) gate before a salary account is issued; the app explains why an unverified user cannot activate rules.
+- Dedicated virtual salary account, with a salary ledger in integer kobo.
+- Savings wallets (targets, descriptions, deposits, withdrawals) and masked external bank beneficiaries.
+- Split rules: fixed or percentage, priority order, live allocation preview, a review-and-confirm step before activation, draft/active/paused states, and per-rule execution history.
+- Automatic split on each salary credit, manual run-now, split history with per-rule outcomes, retries and reconciliation of unconfirmed transfers.
+- Dashboard with balances, total salary received and total successfully allocated; transactions with filters, receipts and statements.
+- Notification preferences per category (security and transactional notices always send); password-gated phone change.
+- Admin console: user and verification statistics, salary payments (filter by date and status), split runs, test pay-in, and a read-only paginated audit log.
 
 Payments and identity verification integrate with **Paystack (Test Mode)** and **Dojah (Sandbox)**—no real funds are moved.
 
@@ -34,7 +51,7 @@ Split Engine (priority order) ──► Wallet Credit (double-entry ledger)
   - Outbound transfers use unique lowercase references (`ps-<run>-<pos>-<ts>`).
   - Manual `POST /splits/run-now` and `POST /wallets/:id/withdraw` require an `Idempotency-Key` claimed in PostgreSQL prior to execution.
 - **Safe Timeout & Failure Handling:** Unconfirmed transfers stay `UNCONFIRMED` and are reconciled against the provider before any retry or refund. Failed or reversed payouts automatically credit funds back to the salary account.
-- **Provider-Agnostic Ports (`apps/api/src/providers/ports.ts`):** Payments, KYC, and email sit behind clean interfaces (`Paystack`, `Dojah`, and SMTP such as ZeptoMail or Resend when deployed; `noop`/`log` adapters locally). Startup config validation rejects `noop`/`log` adapters in production.
+- **Provider-Agnostic Ports (`apps/api/src/providers/ports.ts`):** Payments, KYC, and email sit behind clean interfaces (Paystack, Dojah and SMTP when deployed; `noop`/`log` adapters locally). Startup config validation rejects `noop`/`log` adapters in production.
 - **Session Security:** Browser requests proxy through Next.js `/api/*` using an `httpOnly` cookie (`ps_session`) and CSRF header (`X-Requested-With: paysplit`), backed by server-side session rows checked on every request.
 
 ## Monorepo Structure
@@ -47,7 +64,7 @@ apps/api            NestJS 11, TypeORM, BullMQ, PostgreSQL, Redis
   src/database      DataSource, forward-only migrations, admin seeding
   src/entities      TypeORM entities
   src/modules       auth, onboarding, destinations, splits, activity, support, admin
-  src/providers     Paystack, Dojah, Resend, and noop/log adapters
+  src/providers     Paystack, Dojah, SMTP/Resend, and noop/log adapters
   test/             End-to-end tests against PostgreSQL
 apps/web            Next.js 15 (App Router), React 19, Tailwind CSS 4
   e2e/              Route smoke check; e2e/browser = Playwright acceptance tests
@@ -130,21 +147,32 @@ What the tests do and do not prove:
 
 ## Deployment
 
-| Service | Platform | Configuration |
+| Service | Platform | Notes |
 |---|---|---|
-| Web | Vercel | Root directory `apps/web`, set `API_URL` (and optional `PROXY_SECRET`) |
-| API + Worker | Render | Start command: `node dist/migrate.js && node dist/main.js` |
-| Database | Neon Postgres | Migrations run automatically before API startup |
-| Queue / Rate Limit | Redis | Used by BullMQ and `@nestjs/throttler` |
+| Web | Vercel (`apps/web/vercel.json`) | Next.js; `/api/*` is rewritten to the API using `API_URL` (build-time) |
+| API + worker | Render free web service (`render.yaml`) | `start:prod` applies migrations, then starts the API; the BullMQ worker runs in the same process (`RUN_JOBS=true`) |
+| Database | Neon Postgres | Forward-only migrations run at API start |
+| Queue / rate limit | Redis (Upstash) | BullMQ and the throttler |
 
-Configure your Paystack webhook URL to `<api-url>/webhooks/payments/paystack` (or `<web-url>/api/webhooks/payments/paystack`).
+The API runs with `APP_ENV=staging`: live provider keys and `noop`/`log` adapters are refused at boot. The Paystack webhook URL is `https://getpaysplit.onrender.com/webhooks/payments/paystack`. Every environment variable is listed in [docs/OWNER_SETUP.md](docs/OWNER_SETUP.md) and [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md); no secret is stored in this repository.
+
+## Assessor walkthrough
+
+**User flow** (https://getpaysplit.vercel.app/): sign up with an email you can read, enter the emailed code, complete identity verification (Nigerian sandbox data), then create a savings wallet and a split rule. Use the preview, review and confirm the rule, and check Settings for notification categories. Use the rule's name to open its history.
+
+**Admin flow** (`/admin/sign-in`, credentials from the submitter): open Users to find your account, use the test pay-in to credit a salary, then watch the split run under Split runs, the payment under Payments (filter by date and status), and the entries under Audit log. The test pay-in is an internal simulated credit (`ADMIN_TEST`), **not** a payment through Paystack.
 
 ## Status, audit and known limitations
 
 - Requirement matrix (PRD FR-01 to FR-33, with gaps) and defects: [docs/ASSESSMENT_AUDIT.md](docs/ASSESSMENT_AUDIT.md). Provider and deployment checks: [docs/PRODUCTION_VERIFICATION.md](docs/PRODUCTION_VERIFICATION.md) (**not yet run against live sandboxes**). Provider choice: [docs/PAYMENT_PROVIDER_ASSESSMENT.md](docs/PAYMENT_PROVIDER_ASSESSMENT.md). Setup the owner must do: [docs/OWNER_SETUP.md](docs/OWNER_SETUP.md). Deployment: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Origin and changes: [docs/CONTRIBUTIONS.md](docs/CONTRIBUTIONS.md). Demo: [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md).
-- Live demo links: none yet; nothing is deployed.
 - Known gaps: Nigeria only (no international KYC), verification by emailed code only, email notifications only (no push or SMS), no account closure, no reconfiguring a rule from a destination's detail view. The Figma file could not be fetched, so visual fidelity to it is unchecked.
 
 ## Scope & Sandbox Notes
 
-- All payment transfers and KYC checks run against provider test/sandbox environments; no live bank settlement occurs.
+- Paystack runs in test mode and Dojah in sandbox; no real money moves and live keys are refused.
+- **Not verified against live providers:** whether a Paystack demo-bank pay-in fires `charge.success`, whether dedicated-account assignment accepts `test-bank`, and whether test transfers emit `transfer.*` webhooks. Those flows are covered only by local adapters and mocked-fetch tests. Results from the deployed environment are not claimed here.
+- Test results above are from the local run on 2026-12-14, before deployment; the deployed site was not re-tested by this suite.
+
+## Contributions and attribution
+
+This work started from an existing PaySplit implementation received as a reference, and its git history is preserved unchanged (baseline commit `cea3ab7`). Every later change is a separate commit, listed with its purpose in [docs/CONTRIBUTIONS.md](docs/CONTRIBUTIONS.md). Some changes were made with Claude Code assistance, recorded as `Co-Authored-By` trailers on those commits. Original-author, licence and permission details are for the submitter to complete in that file.
