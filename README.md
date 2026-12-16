@@ -2,13 +2,13 @@
 
 **PaySplit** is a full-stack salary automation platform. Each verified user is assigned a dedicated virtual collection account; whenever a salary payment lands, active split rules execute deterministically in priority order—allocating fixed amounts or percentages into internal savings wallets and external bank beneficiaries, while leaving any unallocated remainder in the salary account.
 
-| | |
-|---|---|
-| **Live app** | https://getpaysplit.vercel.app/ |
-| **Live API** | https://getpaysplit.onrender.com (health: `/health`, OpenAPI docs: `/docs`) |
+|                   |                                                                                                                  |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------- |
+| **Live app**      | https://getpaysplit.vercel.app/                                                                                  |
+| **Live API**      | https://getpaysplit.onrender.com (health: `/health`, OpenAPI docs: `/docs`)                                      |
 | **Admin console** | https://getpaysplit.vercel.app/admin/sign-in (credentials are held by the submitter; see "Assessor walkthrough") |
-| **Tool choices** | [TOOL_CHOICE.md](TOOL_CHOICE.md) |
-| **Demo video** | _Link to be added by the submitter_ |
+| **Tool choices**  | [TOOL_CHOICE.md](TOOL_CHOICE.md)                                                                                 |
+| **Demo video**    | _To be added later_                                                                                              |
 
 The Render free tier sleeps when idle, so the first request after a pause can take about a minute.
 
@@ -76,29 +76,36 @@ packages/contracts  Shared Zod schemas, enums, date helpers, and kobo math
 Prerequisites: **Node.js 22+**, **pnpm 10**, and **Docker**.
 
 1. Install dependencies:
+
    ```bash
    pnpm install
    ```
 
 2. Start PostgreSQL (`localhost:55440`) and Redis (`localhost:6390`):
+
    ```bash
    docker compose up -d
    ```
 
 3. Configure environment files:
+
    ```bash
    cp apps/api/.env.example apps/api/.env
    cp apps/web/.env.example apps/web/.env.local
    ```
+
    Populate `SESSION_SECRET` and `DATA_ENCRYPTION_KEY` in `apps/api/.env` (see `.env.example` for `openssl` commands). For offline/local runs without third-party keys, set:
+
    ```env
    PAYMENT_PROVIDER=noop
    KYC_PROVIDER=noop
    MAIL_PROVIDER=log
    ```
+
    Optionally set `ADMIN_EMAIL` and `ADMIN_PASSWORD` to provision an admin user during migration.
 
 4. Run database migrations:
+
    ```bash
    pnpm --filter @paysplit/api db:migrate
    ```
@@ -114,11 +121,11 @@ Prerequisites: **Node.js 22+**, **pnpm 10**, and **Docker**.
 
 Captured from the running app with local adapters (no live provider) by `apps/web/e2e/browser/screenshots.spec.ts` (`SCREENSHOTS=1 pnpm --filter @paysplit/web exec playwright test --project=desktop-1440 screenshots`).
 
-| Dashboard | Split rules with plan preview |
-|---|---|
-| ![Dashboard](docs/screenshots/dashboard.png) | ![Split rules](docs/screenshots/rules.png) |
-| **Transactions with totals and statements** | **Split history** |
-| ![Transactions](docs/screenshots/transactions.png) | ![Splits](docs/screenshots/splits.png) |
+| Dashboard                                          | Split rules with plan preview              |
+| -------------------------------------------------- | ------------------------------------------ |
+| ![Dashboard](docs/screenshots/dashboard.png)       | ![Split rules](docs/screenshots/rules.png) |
+| **Transactions with totals and statements**        | **Split history**                          |
+| ![Transactions](docs/screenshots/transactions.png) | ![Splits](docs/screenshots/splits.png)     |
 
 ## Verification & Tests
 
@@ -130,14 +137,14 @@ pnpm --filter @paysplit/api test:coverage
 
 Last local run (2026-12-14; see `docs/ASSESSMENT_AUDIT.md` for the requirement matrix):
 
-| Check | Result |
-|---|---|
-| Typecheck | 4/4 tasks |
-| Lint | 0 errors, 6 warnings |
-| API tests (Postgres 16 + Redis 7 in Docker) | 26 files, 157 passed, 1 skipped (opt-in Redis-outage test, needs `REDIS_CONTAINER`) |
-| Contracts tests | 58 passed |
-| Browser acceptance (Chromium; 390, 768 and 1440 px) | 24 of 24 passed (8 tests x 3 viewports): sign-up with password, verification, sign-in and route protection, rule review and draft, wallet/rules/preview, automatic split, rule history, dashboard totals, notification switches, password-gated phone change, transactions, filters, statements, receipts, cross-user isolation, admin audit log and payment filters |
-| API coverage (v8), measured before the final closure pass and not re-measured | 71.3% lines, 81.0% branches, 73.2% functions. Lowest areas are the provider HTTP adapters (mocked-fetch tests only), `bootstrap.ts` and `migrate.ts` |
+| Check                                                                         | Result                                                                                                                                                                                                                                                                                                                                                               |
+| ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Typecheck                                                                     | 4/4 tasks                                                                                                                                                                                                                                                                                                                                                            |
+| Lint                                                                          | 0 errors, 6 warnings                                                                                                                                                                                                                                                                                                                                                 |
+| API tests (Postgres 16 + Redis 7 in Docker)                                   | 26 files, 157 passed, 1 skipped (opt-in Redis-outage test, needs `REDIS_CONTAINER`)                                                                                                                                                                                                                                                                                  |
+| Contracts tests                                                               | 58 passed                                                                                                                                                                                                                                                                                                                                                            |
+| Browser acceptance (Chromium; 390, 768 and 1440 px)                           | 24 of 24 passed (8 tests x 3 viewports): sign-up with password, verification, sign-in and route protection, rule review and draft, wallet/rules/preview, automatic split, rule history, dashboard totals, notification switches, password-gated phone change, transactions, filters, statements, receipts, cross-user isolation, admin audit log and payment filters |
+| API coverage (v8), measured before the final closure pass and not re-measured | 71.3% lines, 81.0% branches, 73.2% functions. Lowest areas are the provider HTTP adapters (mocked-fetch tests only), `bootstrap.ts` and `migrate.ts`                                                                                                                                                                                                                 |
 
 What the tests do and do not prove:
 
@@ -147,12 +154,12 @@ What the tests do and do not prove:
 
 ## Deployment
 
-| Service | Platform | Notes |
-|---|---|---|
-| Web | Vercel (`apps/web/vercel.json`) | Next.js; `/api/*` is rewritten to the API using `API_URL` (build-time) |
-| API + worker | Render free web service (`render.yaml`) | `start:prod` applies migrations, then starts the API; the BullMQ worker runs in the same process (`RUN_JOBS=true`) |
-| Database | Neon Postgres | Forward-only migrations run at API start |
-| Queue / rate limit | Redis (Upstash) | BullMQ and the throttler |
+| Service            | Platform                                | Notes                                                                                                              |
+| ------------------ | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Web                | Vercel (`apps/web/vercel.json`)         | Next.js; `/api/*` is rewritten to the API using `API_URL` (build-time)                                             |
+| API + worker       | Render free web service (`render.yaml`) | `start:prod` applies migrations, then starts the API; the BullMQ worker runs in the same process (`RUN_JOBS=true`) |
+| Database           | Neon Postgres                           | Forward-only migrations run at API start                                                                           |
+| Queue / rate limit | Redis (Upstash)                         | BullMQ and the throttler                                                                                           |
 
 The API runs with `APP_ENV=staging`: live provider keys and `noop`/`log` adapters are refused at boot. The Paystack webhook URL is `https://getpaysplit.onrender.com/webhooks/payments/paystack`. Every environment variable is listed in [docs/OWNER_SETUP.md](docs/OWNER_SETUP.md) and [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md); no secret is stored in this repository.
 
