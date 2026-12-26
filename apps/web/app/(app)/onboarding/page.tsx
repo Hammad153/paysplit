@@ -20,6 +20,7 @@ import { useForm } from '@/lib/use-form';
 interface KycState {
   status: string;
   providerConfigured: boolean;
+  sandboxMode: boolean;
   step: 'PROFILE' | 'IDENTITY' | 'LIVENESS' | 'DONE';
   check: { idType: string; idLast4: string; status: string; reason: string | null } | null;
 }
@@ -252,6 +253,11 @@ function IdentityStep({ kyc, onDone }: { kyc: KycState; onDone: () => Promise<vo
         <Heading title="Select Verification Region" sub="Provide government identification credentials corresponding to your country." />
         <div className="flex w-full flex-col gap-[24px]">
           {(f.error || status) && <Alert>{f.error ?? status}</Alert>}
+          {kyc.sandboxMode && region === 'NG' && (
+            <p className="rounded-[12px] border border-[#b2ddff] bg-[#eff8ff] px-[16px] py-[12px] text-[14px] leading-[20px] text-[#175cd3]">
+              Test mode: Dojah accepts its sandbox BVN 22222222222 or NIN 70123456789. Real identity numbers cannot be verified here. The name on your PaySplit account must also match the test record.
+            </p>
+          )}
           <div role="radiogroup" aria-label="Verification region" className="flex w-full flex-col gap-[10px] sm:flex-row">
             <RegionCard title="Nigeria Identity" sub="BVN + NIN" on={region === 'NG'} onClick={() => setRegion('NG')} />
             <RegionCard title="International ID" sub="Passport / Driver's License" on={region === 'INTL'} onClick={() => setRegion('INTL')} />

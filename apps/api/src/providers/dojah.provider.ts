@@ -57,7 +57,9 @@ export class DojahVerificationProvider implements VerificationProvider {
       const errorMessage = response.body?.error ?? `HTTP ${response.status}`;
       const userHint =
         response.status === 404
-          ? 'We could not find a record for that number.'
+          ? new URL(this.baseUrl).hostname === DOJAH_SANDBOX_HOSTNAME
+            ? 'This sandbox could not find that number. Use a Dojah sandbox test BVN or NIN; real IDs cannot be verified here.'
+            : 'We could not find a record for that number.'
           : 'We could not verify that number. Check it and try again.';
       throw new ProviderError(this.name, errorMessage, false, userHint);
     }

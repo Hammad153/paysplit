@@ -74,6 +74,7 @@ export class KycService {
     return {
       status: user.kycStatus,
       providerConfigured: verifier.configured,
+      sandboxMode: this.env.KYC_PROVIDER === 'dojah',
       step,
       check: latestCheck && {
         idType: latestCheck.idType,

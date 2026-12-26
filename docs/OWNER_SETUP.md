@@ -59,6 +59,7 @@ Keep `DATA_ENCRYPTION_KEY` stable: changing it makes previously encrypted data u
 1. Create a sandbox application in the Dojah dashboard.
 2. Copy the App ID into `DOJAH_APP_ID` and the secret key into `DOJAH_SECRET_KEY`.
 3. Leave `DOJAH_BASE_URL=https://sandbox.dojah.io`; any other host is refused.
+4. The sandbox returns mock records for published test numbers (BVN `22222222222`, NIN `70123456789`). Real BVNs and NINs cannot be verified in this deployment. For a successful onboarding test, use an account whose name matches the provider's returned test record. Production identity verification requires Dojah live approval, live credentials, and a separate reviewed change to the sandbox-only configuration.
 
 ## 6. ZeptoMail (SMTP)
 
